@@ -24,213 +24,37 @@ import {
 } from './src/jest/__mocks__/express/http'
 
 import { $fixtures } from './src/jest/__fixtures__'
+import {
+  fakeNavigatorPermissionsFactory,
+  fakeNavigatorGeolocationFactory,
+  fakeNavigatorServiceWorkerFactory
+} from './src/jest/navigator'
+import {
+  provisionFakeWebPageWindowObject,
+  provisionFakeNavigatorObject,
+  provisionFakeJSObject,
+  getCurrentTestName
+} from './src/jest/__provisioners__'
 
 const $DELAYED_LOGGING = 2
 const $NORMAL_LOGGING = -1
 const $COMPACT_LOGGING = 3
 
 /**
- * Helps as an assertion signature for ensureing that readonly members
- * are not overwritten by assignment on the `globalThis: Window` object
+ * Removes all own keys of an object without changing its reference
  *
- * @param {String} property
- * @throws {Error}
+ * @param {Object} object
  *
  * @returns void
  * @private
  */
-function assertReadonlyGlobalsNotMutable (property) {
-  const readOnlyGlobalObjects = [
-    'origin',
-    'history',
-    'clientInformation',
-    'caches',
-    'closed',
-    'crypto',
-    'fetch'
-  ]
-
-  if (readOnlyGlobalObjects.includes(property)) {
-    throw new Error(
-      `Cannot override sensitive readonly global (window) object: "${property}"`
-    )
-  }
-}
-
-/**
- * A helper utility for replacing native object and BOM APIs in web browsers
- * with a fake implementation/replica so as to make testing a lot easier.
- *
- * @param {String | keyof Window} property
- * @param {*} fakeOrMock
- *
- * @returns void
- * @private
- */
-const provisionFakeWebPageWindowObject = (property, fakeOrMock = null) => {
-  const { [property]: originalProperty } = window
-  const isWindowLocation = property === 'location'
-
-  const origLocation = window.document.location.href
-
-  let parser = null
-  let descriptors = null
-  let location = ''
-
-  if (isWindowLocation) {
-    location = origLocation
+const clearObjectInPlace = (object) => {
+  if (object === null || typeof object !== 'object') {
+    return
   }
 
-  beforeAll(() => {
-    assertReadonlyGlobalsNotMutable(property)
-    delete window[property]
-
-    if (isWindowLocation) {
-      /*! attribution */
-      /* @CHECK: https://github.com/jestjs/jest/issues/890#issuecomment-347580414 */
-      parser = window.document.createElement('a')
-      descriptors = Object.getOwnPropertyDescriptors(originalProperty)
-
-      window.location = {
-        assign: jest.fn((url) => {
-          location = url
-          descriptors.assign.value.call(originalProperty, url)
-        }),
-        reload: jest.fn((forcedReload = false) => {
-          window.dispatchEvent(new window.Event('beforeunload', { cancelable: true }))
-          if (forcedReload) {
-            descriptors.reload.value.call(originalProperty, forcedReload)
-          } else {
-            descriptors.reload.value.call(originalProperty)
-          }
-        }),
-        replace: jest.fn((url) => {
-          location = url
-          descriptors.replace.value.call(originalProperty, url)
-        }),
-        toString () {
-          return location
-        }
-      };
-
-      ['href', 'protocol', 'host', 'hostname', 'origin', 'port', 'pathname', 'search', 'hash'].forEach(prop => {
-        Object.defineProperty(window.location, prop, {
-          get: function () {
-            parser.href = location
-
-            if (prop === 'href') {
-              return (parser[prop]).replace(/\/$/, '')
-            }
-            return parser[prop]
-          },
-          set: function (value) {
-            let currentURL = new window.URL(location)
-
-            if (prop === 'href') {
-              location = value.indexOf('http') === 0
-                ? value
-                : `${currentURL.origin}${value.indexOf('/') === 0 ? value : '/' + value}`
-              currentURL = null
-              descriptors.href.set.call(originalProperty, value)
-              return
-            }
-
-            if (prop === 'origin') {
-              throw new window.TypeError('Cannot redefine property: origin')
-            }
-
-            currentURL[prop] = value
-            location = currentURL.toString()
-            currentURL = null
-
-            if (prop === 'hash') {
-              descriptors.hash.set.call(originalProperty, value)
-            }
-          }
-        })
-      })
-    } else {
-      let clone = null
-
-      if (typeof originalProperty === 'object' &&
-        property !== 'localStorage' &&
-          property !== 'sessionStorage') {
-        clone = Object.create(Object.getPrototypeOf(originalProperty))
-        const descriptors = Object.getOwnPropertyDescriptors(originalProperty)
-        Object.defineProperties(clone, descriptors)
-      }
-
-      Object.defineProperty(window, property, {
-        configurable: true,
-        writable: true,
-        value: clone || fakeOrMock
-      })
-    }
-  })
-
-  afterEach(() => {
-    if (isWindowLocation) {
-      location = origLocation
-    } else {
-      if (fakeOrMock &&
-        ('mockClear' in fakeOrMock) &&
-          typeof fakeOrMock.mockClear === 'function') {
-        fakeOrMock.mockClear()
-      }
-    }
-  })
-
-  afterAll(() => {
-    if (originalProperty) {
-      if (!isWindowLocation) {
-        window[property] = originalProperty
-      } else {
-        location = ''
-        if (parser !== null) {
-          parser = null
-        }
-        if (descriptors !== null) {
-          descriptors = null
-        }
-      }
-    }
-  })
-}
-
-/**
- * A helper utility for replacing global or exported object and APIs from
- * Nodejs / browser packages  with a fake implementation replica so as to make
- * testing a lot easier.
- *
- * @param {String} property
- * @param {*} fakeOrMock
- *
- * @returns void
- * @private
- */
-const provisionFakeJSObject = (packageOrModuleName, fakeOrMock) => {
-  if (typeof fakeOrMock === 'function') {
-    if (fakeOrMock.length === 0) {
-      /* @HINT: Silence automatic hoisting by Jest & Babel */
-      jest.doMock(packageOrModuleName, fakeOrMock)
-
-      if (typeof require === 'function') {
-        require(packageOrModuleName)
-      }
-    }
-  }
-
-  afterEach(() => {
-    if (typeof fakeOrMock === 'function') {
-      if (fakeOrMock.length === 0) {
-        /* @HINT: Silence automatic hoisting by Jest & Babel */
-        jest.doMock(packageOrModuleName, fakeOrMock)
-
-        if (typeof require === 'function') {
-          require(packageOrModuleName)
-        }
-      }
-    }
+  Object.keys(object).forEach((key) => {
+    delete object[key]
   })
 }
 
@@ -244,43 +68,49 @@ const provisionFakeJSObject = (packageOrModuleName, fakeOrMock) => {
  * @api public
  */
 export const provisionMockedDateForTests = (callback = () => Date.now(), resetAfterEach = 1) => {
-  /* @CHECK: https://stackoverflow.com/a/47781245 */
-  let dateSpy
-  let dateNowSpy
+  /* @CHECK: https://jestjs.io/docs/jest-object#jestsetsystemtimenow-number--date */
+  const getMockedTime = () => {
+    const time = callback()
+    return time instanceof Date ? time.getTime() : time
+  }
+
+  let timekeeper = null
+
+  const lockTime = () => {
+    if (timekeeper !== null) {
+      timekeeper.freeze(new Date(getMockedTime()))
+      return
+    }
+    jest.setSystemTime(getMockedTime())
+  }
 
   beforeAll(() => {
-    jest.useFakeTimers()/* .setSystemTime(new Date(callback())) */
+    /* @HINT: "modern" fake timers (Jest v26+) can control `Date` & `Date.now()` */
+    jest.useFakeTimers('modern')
+
+    if (typeof jest.setSystemTime !== 'function') {
+      /* @HINT: Fallback for Jest v25.x which has no "modern" fake timers */
+      timekeeper = require('timekeeper')
+    }
 
     // Lock Time
-    dateSpy = jest
-      .spyOn(typeof window !== 'undefined' ? window : global, 'Date')
-      .mockImplementationOnce(() => new Date(callback()))
-    dateNowSpy = jest
-      .spyOn(typeof window !== 'undefined' ? window.Date : global.Date, 'now')
-      .mockImplementation(callback)
+    lockTime()
   })
 
   afterEach(() => {
     if (resetAfterEach) {
-      dateSpy.mockRestore()
-      dateNowSpy.mockRestore()
-
-      // Lock Time
-      dateSpy = jest
-        .spyOn(typeof window !== 'undefined' ? window : global, 'Date')
-        .mockImplementationOnce(() => new Date(callback()))
-      dateNowSpy = jest
-        .spyOn(typeof window !== 'undefined' ? window.Date : global.Date, 'now')
-        .mockImplementation(callback)
+      // Lock Time (again)
+      lockTime()
     }
   })
 
   afterAll(() => {
-    jest.useRealTimers()
-
     // Unlock Time
-    dateSpy.mockRestore()
-    dateNowSpy.mockRestore()
+    if (timekeeper !== null) {
+      timekeeper.reset()
+      timekeeper = null
+    }
+    jest.useRealTimers()
   })
 }
 
@@ -395,9 +225,11 @@ export const provisionFakeBrowserIntersectionObserverForTests = () => {
  */
 export const provisionFakeBrowserDialogForTests = (type, returnType) => {
   const dialogs = {
-    open: jest.fn(() => undefined),
+    /* @HINT: `window.open()` returns `null` when the popup is blocked/not opened */
+    open: jest.fn(() => null),
     alert: jest.fn(() => undefined),
-    prompt: jest.fn(() => true),
+    /* @HINT: `window.prompt()` returns a string (`''` when the input is left empty) or `null` when cancelled */
+    prompt: jest.fn((message, defaultValue = '') => String(defaultValue)),
     confirm: jest.fn(() => true)
   }
 
@@ -406,14 +238,24 @@ export const provisionFakeBrowserDialogForTests = (type, returnType) => {
     case type === 'alert':
     case type === 'prompt':
     case type === 'confirm':
-      if (/^(?:prompt|confirm)$/.test(type) &&
-        typeof returnType === 'boolean') {
-        (dialogs[type]).mockImplementationOnce(() => returnType)
+      if (type === 'confirm' && typeof returnType === 'boolean') {
+        (dialogs[type]).mockImplementation(() => returnType)
       }
+
+      if (type === 'prompt' &&
+        (typeof returnType === 'string' || returnType === null)) {
+        (dialogs[type]).mockImplementation(() => returnType)
+      }
+
       provisionFakeWebPageWindowObject(type, dialogs[type])
       break
     default:
+      throw new TypeError(
+        `"${type}" is not a supported dialog type; use one of: "alert", "confirm", "prompt" or "open"`
+      )
   }
+
+  return dialogs[type]
 }
 
 /**
@@ -436,14 +278,21 @@ export const provisionFakeBrowserURILocationForTests_withAddons = () => {
         return
       }
 
-      const [protocol, hostname] = newOrigin.trim().split('//')
-      const [, port] = (hostname || '').match(/\:([\d]{4})$/, '$1') || [null, '']
-      const $hostname = (hostname || '').replace(/\/$/, "");
+      let newOriginURL = null
 
-      window.location.protocol = protocol || 'http:'
-      window.location.hostname = ($hostname || 'localhost').replace(/\:([\d]{4})$/, '')
-      window.location.host = ($hostname || `localhost${(port === '' ? port : ':' + port)}`)
-      window.location.port = port
+      try {
+        newOriginURL = new window.URL(newOrigin.trim())
+      } catch (_) {
+        throw new TypeError(
+          `"${newOrigin}" is not a valid origin (e.g. "http://localhost:3000")`
+        )
+      }
+
+      /* @HINT: Keep the current path, query & hash; change only the origin */
+      window.location.protocol = newOriginURL.protocol
+      window.location.hostname = newOriginURL.hostname
+      /* @HINT: An empty string clears any port inherited from the previous origin */
+      window.location.port = newOriginURL.port
     }
     /* eslint-enable */
   }
@@ -460,6 +309,139 @@ export const provisionFakeBrowserResizeObserverForTests = () => {
     'ResizeObserver',
     fakeResizeObserverFactory()
   )
+}
+
+/**
+ * Reads a permission state from the `navigator.permissions` fake (if provisioned)
+ *
+ * @param {String} name
+ * @param {'granted' | 'denied' | 'prompt'} fallbackState
+ *
+ * @returns {'granted' | 'denied' | 'prompt'}
+ * @private
+ */
+const getProvisionedPermissionState = (name, fallbackState) => {
+  const navigatorObject = typeof window !== 'undefined'
+    ? window.navigator
+    : global.navigator
+
+  const permissions = navigatorObject ? navigatorObject.permissions : undefined
+
+  if (permissions && typeof permissions.$getPermissionState === 'function') {
+    return permissions.$getPermissionState(name)
+  }
+
+  return fallbackState
+}
+
+/**
+ * A helper utility that enables the use of fake browser API: `navigator.permissions` within tests
+ *
+ * @param {Object.<String, 'granted' | 'denied' | 'prompt'>=} initialPermissionStates
+ *
+ * @return {{ $setPermissionState_forThisTestCase: Function, permissionsFake: Permissions }}
+ * @api public
+ */
+/* eslint-disable-next-line */
+export const provisionFakeBrowserNavigatorPermissionsForTests_withAddons = (initialPermissionStates = {}) => {
+  const permissionsFake = fakeNavigatorPermissionsFactory(initialPermissionStates)
+
+  provisionFakeNavigatorObject(
+    'permissions',
+    permissionsFake,
+    () => permissionsFake.$reset()
+  )
+
+  return {
+    /* eslint-disable-next-line */
+    $setPermissionState_forThisTestCase (permissionName, permissionState) {
+      permissionsFake.$setPermissionState(permissionName, permissionState)
+    },
+    get permissionsFake () {
+      return permissionsFake
+    }
+  }
+}
+
+/**
+ * A helper utility that enables the use of fake browser API: `navigator.geolocation` within tests
+ *
+ * @NOTE: If `navigator.permissions` is also faked (using `provisionFakeBrowserNavigatorPermissionsForTests_withAddons()`),
+ * a "denied" `geolocation` permission makes every position request fail with `PERMISSION_DENIED`.
+ *
+ * @param {{ latitude: Number, longitude: Number, accuracy?: Number }=} initialCoordinates
+ *
+ * @return {{ $setGeolocationPosition_forThisTestCase: Function, $setGeolocationPositionError_forThisTestCase: Function, geolocationFake: Geolocation }}
+ * @api public
+ */
+/* eslint-disable-next-line */
+export const provisionFakeBrowserGeolocationForTests_withAddons = (initialCoordinates) => {
+  const geolocationFake = fakeNavigatorGeolocationFactory({
+    coords: initialCoordinates,
+    getPermissionState: () => getProvisionedPermissionState('geolocation', 'granted')
+  })
+
+  provisionFakeNavigatorObject(
+    'geolocation',
+    geolocationFake,
+    () => geolocationFake.$reset()
+  )
+
+  return {
+    /* eslint-disable-next-line */
+    $setGeolocationPosition_forThisTestCase (coordinates) {
+      geolocationFake.$setPosition(coordinates)
+    },
+    /* eslint-disable-next-line */
+    $setGeolocationPositionError_forThisTestCase (errorCode, errorMessage) {
+      geolocationFake.$setPositionError(errorCode, errorMessage)
+    },
+    get geolocationFake () {
+      return geolocationFake
+    }
+  }
+}
+
+/**
+ * A helper utility that enables the use of fake browser API: `navigator.serviceWorker` within tests
+ *
+ * @NOTE: If `navigator.permissions` is also faked (using `provisionFakeBrowserNavigatorPermissionsForTests_withAddons()`),
+ * a "denied" `push` or `notifications` permission makes `registration.pushManager.subscribe(...)` reject.
+ *
+ * @return {{ $setServiceWorkerRegistrationToFail_forThisTestCase: Function, $activateServiceWorker_forThisTestCase: Function, $postMessageFromServiceWorker_forThisTestCase: Function, serviceWorkerFake: ServiceWorkerContainer }}
+ * @api public
+ */
+/* eslint-disable-next-line */
+export const provisionFakeBrowserServiceWorkerForTests_withAddons = () => {
+  const serviceWorkerFake = fakeNavigatorServiceWorkerFactory({
+    getPermissionState: (name) => getProvisionedPermissionState(name, 'prompt')
+  })
+
+  provisionFakeNavigatorObject(
+    'serviceWorker',
+    serviceWorkerFake,
+    () => serviceWorkerFake.$reset()
+  )
+
+  return {
+    /* eslint-disable-next-line */
+    $setServiceWorkerRegistrationToFail_forThisTestCase (reason) {
+      serviceWorkerFake.$setRegistrationFailure(
+        typeof reason === 'undefined' ? true : reason
+      )
+    },
+    /* eslint-disable-next-line */
+    $activateServiceWorker_forThisTestCase (scope) {
+      return serviceWorkerFake.$activate(scope)
+    },
+    /* eslint-disable-next-line */
+    $postMessageFromServiceWorker_forThisTestCase (data) {
+      serviceWorkerFake.$postMessage(data)
+    },
+    get serviceWorkerFake () {
+      return serviceWorkerFake
+    }
+  }
 }
 
 /**
@@ -495,16 +477,49 @@ export const provisionMockedAdonisJSv4CacheForTests = () => {
 }
 
 /**
- * A helper utility that enables the use of mock `cloudinary.v2` package : require('cloudinary').v2 within tests
+ * A helper utility that enables the use of mock `cloudinary` package : require('cloudinary') & require('cloudinary').v2 within tests
  *
- * @return void
+ * @NOTE: The `cloudinary` package must be installed in the project using this helper
+ *
+ * @return {{ cloudinaryFake: Object }}
  * @api public
  */
 export const provisionMockedNodeJSCloudinaryForTests = () => {
-  const cloudinary = fakeCloudinaryUploaderInstanceFactory()
-  const v2 = jest.spyOn(require('cloudinary'), 'v2')
+  const cloudinaryFake = fakeCloudinaryUploaderInstanceFactory()
+  const cloudinaryModule = require('cloudinary')
+  const fakedMembers = ['v2', 'config', 'uploader', 'api', 'url', 'image']
+  const originalDescriptors = {}
 
-  v2.mockReturnValueOnce(cloudinary.v2)
+  /* @HINT: `jest.spyOn(...)` can't be used here because `cloudinary.v2` is an object (not a function) */
+  fakedMembers.forEach((member) => {
+    originalDescriptors[member] = Object.getOwnPropertyDescriptor(cloudinaryModule, member)
+    Object.defineProperty(cloudinaryModule, member, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: cloudinaryFake[member]
+    })
+  })
+
+  afterEach(() => {
+    cloudinaryFake.uploader.__refresh()
+  })
+
+  afterAll(() => {
+    fakedMembers.forEach((member) => {
+      if (originalDescriptors[member]) {
+        Object.defineProperty(cloudinaryModule, member, originalDescriptors[member])
+      } else {
+        delete cloudinaryModule[member]
+      }
+    })
+  })
+
+  return {
+    get cloudinaryFake () {
+      return cloudinaryFake
+    }
+  }
 }
 
 /**
@@ -514,7 +529,7 @@ export const provisionMockedNodeJSCloudinaryForTests = () => {
  * @api public
  */
 export const provisionMockedNextJSRouterForTests = () => {
-  let ___eventsSubscribed = {}
+  const ___eventsSubscribed = {}
   const routerFactory = fakeNextJSRouterPackageFactory(
     ___eventsSubscribed
   )
@@ -526,7 +541,8 @@ export const provisionMockedNextJSRouterForTests = () => {
   )
 
   afterEach(() => {
-    ___eventsSubscribed = {}
+    /* @HINT: Clear in-place so the router fake (which holds a reference to this map) sees the reset */
+    clearObjectInPlace(___eventsSubscribed)
   })
 }
 
@@ -540,7 +556,7 @@ export const provisionMockedNextJSRouterForTests = () => {
  */
 /* eslint-disable-next-line */
 export const provisionMockedNextJSRouterForTests_withAddons = (clearAfterEach = 1) => {
-  let ___eventsSubscribed = {}
+  const ___eventsSubscribed = {}
   let routerFactory = fakeNextJSRouterPackageFactory(
     ___eventsSubscribed
   )
@@ -552,7 +568,8 @@ export const provisionMockedNextJSRouterForTests_withAddons = (clearAfterEach = 
   )
 
   afterEach(() => {
-    ___eventsSubscribed = {}
+    /* @HINT: Clear in-place so the router fake (which holds a reference to this map) sees the reset */
+    clearObjectInPlace(___eventsSubscribed)
     if (clearAfterEach) {
       jest.restoreAllMocks()
     }
@@ -562,7 +579,7 @@ export const provisionMockedNextJSRouterForTests_withAddons = (clearAfterEach = 
   })
 
   afterAll(() => {
-    ___eventsSubscribed = null
+    clearObjectInPlace(___eventsSubscribed)
     routerFactory = null
   })
 
@@ -604,24 +621,20 @@ export const provisionMockedNextJSRouterForTests_withAddons = (clearAfterEach = 
 
       $routerFields.query = query
       $routerFields.locale = locale
+      /* @HINT: Setting `asPath` initializes the fake router history (and `router.pathname`) */
       $routerFields.asPath = pathname
       $routerFields.basePath = basePath
       $routerFields.isPreview = isPreview
 
       useRouter.mockReturnValueOnce($routerFields)
 
-      usePathname.mockImplementationOnce(() => {
-        return $routerFields.asPath
-      }).mockImplementation(function () {
-        const router = useRouter()
-        return router.asPath
+      /* @HINT: `usePathname()` returns the pathname without the query string (unlike `router.asPath`) */
+      usePathname.mockImplementation(() => {
+        return $routerFields.pathname
       })
 
-      useSearchParams.mockImplementationOnce(() => {
+      useSearchParams.mockImplementation(() => {
         return new URLSearchParams($routerFields.query)
-      }).mockImplementation(function () {
-        const router = useRouter()
-        return new URLSearchParams(router.query)
       })
 
       return $routerFields // returnValue
@@ -730,7 +743,7 @@ export const provisionMockedMaterialUIKitForTests = () => {
 
   return {
     $setWindowInnerWidth_forThisTestCase (newInnerWidth) {
-      if (typeof newOrigin !== 'number') {
+      if (typeof newInnerWidth !== 'number') {
         return
       }
 
@@ -739,6 +752,9 @@ export const provisionMockedMaterialUIKitForTests = () => {
         writable: true,
         value: newInnerWidth
       })
+
+      /* @HINT: Let `window.matchMedia(...)` listeners know about the new viewport width */
+      window.dispatchEvent(new window.Event('resize'))
     },
     $setSpyOn_useMediaQuery_withMockImplementation: () => {
       const useMediaQuery = jest.spyOn(
@@ -817,21 +833,47 @@ export const provisionMockedReactTransitionGroupForTests = () => {
 }
 
 /**
- * A helper utility that enables the use of mock i18n for ReactJS: `react-i18next` within tests
+ * A helper utility that enables the use of a fake i18n for ReactJS: `react-i18next` within tests
  *
- * @return void
+ * @param {Function=} translationMapCallback - returns `{ [language]: { [namespace]: translations } }` or `{ [namespace]: translations }`
+ * @param {String=} initialLanguage
+ *
+ * @return {{ $changeLanguage_forThisTestCase: Function, i18nFake: Object }}
  * @api public
  */
-export const provisionMockedReacti18NextForTests = (translationMapCallback = () => ({})) => {
-  /* @HINT: This doesn't work for now */
+export const provisionMockedReacti18NextForTests = (translationMapCallback = () => ({}), initialLanguage = 'en') => {
+  let moduleFactory = fakeReacti18NextPackageFactory(
+    typeof translationMapCallback === 'function'
+      ? translationMapCallback()
+      : {},
+    { language: initialLanguage }
+  )
+
   provisionFakeJSObject(
     'react-i18next',
-    fakeReacti18NextPackageFactory(
-      typeof translationMapCallback === 'function'
-        ? translationMapCallback()
-        : {}
-    )
+    moduleFactory
   )
+
+  afterEach(() => {
+    /* @HINT: Each test case starts with the initial language & translations */
+    moduleFactory.__i18n.__reset()
+  })
+
+  afterAll(() => {
+    if (moduleFactory) {
+      moduleFactory = null
+    }
+  })
+
+  return {
+    /* eslint-disable-next-line */
+    $changeLanguage_forThisTestCase (language) {
+      return moduleFactory.__i18n.changeLanguage(language)
+    },
+    get i18nFake () {
+      return moduleFactory.__i18n
+    }
+  }
 }
 
 /**
@@ -846,29 +888,35 @@ export const provisionMockedNodeJSFileSystemForTests = (mockFactoryCallback = ()
   /* eslint-disable-next-line */
   const { Console } = global.console
   const $console = global.console
-  /* eslint-disable-next-line */
-  console = new Console(process.stdout, process.stderr)
 
-  let mock = null
+  let mock = require('mock-fs')
 
-  mock = require('mock-fs')
-
-  if (typeof mockFactoryCallback === 'function') {
-    mockFactoryCallback(mock, require('path'), require)
-  }
-
-  afterEach(() => {
-    if (mock) {
-      mock.restore()
-    }
-  })
-
+  /* @HINT:
+   *
+   * The mocked filesystem is ONLY active while each test case runs (i.e. from `beforeEach` to `afterEach`).
+   *
+   * Activating it any earlier (e.g. at the time this function is called) would hide the real filesystem
+   * from Jest itself (and from `require(...)`) while it is still loading test files & modules.
+   */
   beforeEach(() => {
+    /* @CHECK: https://github.com/tschaub/mock-fs/issues/234 */
+    if (typeof Console === 'function') {
+      global.console = new Console(process.stdout, process.stderr)
+    }
+
     mock = require('mock-fs')
 
     if (typeof mockFactoryCallback === 'function') {
       mockFactoryCallback(mock, require('path'), require)
     }
+  })
+
+  afterEach(() => {
+    if (mock) {
+      mock.restore()
+    }
+
+    global.console = $console
   })
 
   afterAll(() => {
@@ -899,49 +947,39 @@ export const provisionMockedNodeJSFileSystemForTests = (mockFactoryCallback = ()
 export const provisionMockedWebSocketClientAndServerForTests = (mockFactoryCallback, webSocketServerUrl) => {
   let server = null
 
-  let [_server, WebSocket] = fakeWebSocketFactory(webSocketServerUrl)
+  const [, WebSocket] = fakeWebSocketFactory(webSocketServerUrl, false)
 
   /* @NOTE:
    *
    * The `WebSocket` spec-complaint API was implemented by
-   * JSDOM in 2018. So, here we check if it's available.
-   *
-   * However, we want to allow `mock-socket` to control the
-   * faking of the `WebSocket` implementation
+   * JSDOM in 2018. However, we want `mock-socket` to control
+   * the faking of the `WebSocket` implementation so that the
+   * client connects to the mock server (and not the network).
    */
-  if (!('WebSocket' in window)) {
-    provisionFakeWebPageWindowObject(
-      'WebSocket',
-      WebSocket
-    )
-  }
-
-  if (typeof mockFactoryCallback === 'function') {
-    server = _server
-    mockFactoryCallback(server)
-  }
-
-  afterEach(() => {
-    server.close()
-    server = null
-    _server = null
-    WebSocket = null
-  })
+  provisionFakeWebPageWindowObject(
+    'WebSocket',
+    WebSocket
+  )
 
   beforeEach(() => {
-    if (server === null) {
-      if (typeof mockFactoryCallback === 'function') {
-        [server] = fakeWebSocketFactory(webSocketServerUrl)
-        mockFactoryCallback(server)
-      }
+    [server] = fakeWebSocketFactory(webSocketServerUrl)
+
+    if (typeof mockFactoryCallback === 'function') {
+      mockFactoryCallback(server)
     }
   })
 
-  afterAll(() => {
-    server.stop()
+  afterEach(() => {
+    if (server !== null) {
+      /* @HINT: closes all connected clients and frees up the url for the next test case */
+      server.close()
+      server.stop()
+    }
     server = null
-    _server = null
-    WebSocket = null
+  })
+
+  afterAll(() => {
+    server = null
   })
 
   return {
@@ -974,7 +1012,7 @@ export const provisionMockedHttpServerForTests = (mockFactoryCallback, type = 'h
     server = mockFactoryCallback(
       type === 'http' ? msw.http : msw.graphql,
       msw.passthrough
-    ) || []
+    ) || server
   }
 
   beforeAll(() => server.listen())
@@ -994,30 +1032,53 @@ export const provisionMockedHttpServerForTests = (mockFactoryCallback, type = 'h
  *
  * @param {1 | 0} resetAfterEach
  *
- * @return {{ getTestFixtures: Function, mutateTestFixture: Function }}
+ * @return {{ getTestFixtures: Function }}
  * @api public
  */
 /* eslint-disable-next-line */
 export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
   /* eslint-disable-next-line */
-  const $__cachedExpressJSResponse = null
+  let $__cachedExpressJSResponse = null
   /* eslint-disable-next-line */
-  const $__cachedExpressJSRequest = null
+  let $__cachedExpressJSRequest = null
 
   const state = {
     allFixtures: {},
     __fixturesCache: {}
   }
 
+  try {
+    /* @HINT: Create (and cache) the ExpressJS app used by the fixtures before a filesystem mock (e.g. `mock-fs`) can hide `node_modules` */
+    expressjsFakesFactory.make_expressHttpRequest()
+  } catch (_) {
+    /* @HINT: ExpressJS isn't installed, so ExpressJS fixtures can't be used anyway */
+  }
+
+  const factoryFixtureKeys = [
+    'nextApiRequest',
+    'nextApiResponse',
+    'expressHttpRequest',
+    'expressHttpResponse'
+  ]
+
   const getTestFixtures = (fixtureKey, extrasFixturesState) => {
     if (typeof fixtureKey !== 'undefined') {
-      if (extrasFixturesState instanceof Object) {
+      /* @HINT: Factory-made fixtures are created on first access even without extra state */
+      /* @HINT: `instanceof Object` is avoided as Jest stubs can come from another realm (VM context) */
+      const hasExtrasFixturesState = extrasFixturesState !== null &&
+        (typeof extrasFixturesState === 'object' || typeof extrasFixturesState === 'function')
+      const shouldMakeFixture = hasExtrasFixturesState || (
+        factoryFixtureKeys.includes(fixtureKey) &&
+          !(fixtureKey in state.allFixtures)
+      )
+
+      if (shouldMakeFixture) {
         switch (fixtureKey) {
           case 'nextApiRequest':
             mutateTestFixture(
               fixtureKey,
               nextjsFakesFactory.make_nextApiRequest(
-                extrasFixturesState
+                extrasFixturesState || {}
               )
             )
             break
@@ -1025,14 +1086,14 @@ export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
             mutateTestFixture(
               fixtureKey,
               nextjsFakesFactory.make_nextApiResponse(
-                extrasFixturesState
+                extrasFixturesState || {}
               )
             )
             break
           case 'expressHttpRequest': {
             mutateTestFixture(
               fixtureKey,
-              extrasFixturesState instanceof Object
+              hasExtrasFixturesState
                 ? expressjsFakesFactory.make_expressHttpRequest(
                     extrasFixturesState
                   )
@@ -1059,7 +1120,7 @@ export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
             mutateTestFixture(
               fixtureKey,
               expressjsFakesFactory.make_expressHttpResponse(
-                extrasFixturesState
+                extrasFixturesState || {}
               )
             )
 
@@ -1079,8 +1140,8 @@ export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
             break
           }
           case 'expressNext': {
-            if (typeof extrasFixturesState === 'function' ||
-              ('mock' in extrasFixturesState)) {
+            if (typeof extrasFixturesState !== 'function' ||
+              !('mock' in extrasFixturesState)) {
               throw new TypeError(
                 'second argument: `extraFixturesState` is not a Jest spy function'
               )
@@ -1119,23 +1180,7 @@ export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
       state.__fixturesCache
     )
 
-    let currentTestName = ''
-
-    try {
-      /* @HINT: Workaround for Jest v27.x and below */
-      currentTestName = jasmine.currentTest.fullName
-    } catch (_) {
-      try {
-        /* @HINT: Workaround for Jest v28.x and above */
-        expect(undefined).to_$et(undefined)
-      } catch (error) {
-        if (error instanceof TypeError) {
-          currentTestName = error.message
-        }
-      } finally {
-        currentTestName = expect.getState().currentTestName
-      }
-    }
+    const currentTestName = getCurrentTestName()
 
     /* eslint-disable-next-line */
     const [, fixtureKeys] = /\|(?:[\s]+)\[fixture\:([^\]]{1,}?)\](?:\s{0,})$/.exec(
@@ -1160,10 +1205,13 @@ export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
       /* eslint-disable-next-line */
       $__cachedExpressJSResponse.req = null
       /* eslint-disable-next-line */
-      $__cachedExpressJSResponse = null
-
       $__cachedExpressJSResponse.app = null
     }
+
+    /* eslint-disable-next-line */
+    $__cachedExpressJSResponse = null
+    /* eslint-disable-next-line */
+    $__cachedExpressJSRequest = null
   })
 
   afterAll(() => {
@@ -1181,6 +1229,10 @@ export const provisionFixturesForTests_withAddons = (resetAfterEach = 1) => {
 
 /**
  * A helper utility that enables the use of mock/fakes for `console` logging only for test cases
+ *
+ * - `$EXECUTION.NORMAL_LOGGING`: logs print as usual (the console APIs are still Jest stubs)
+ * - `$EXECUTION.DELAYED_LOGGING`: logs are held back and printed after all the test cases have run
+ * - `$EXECUTION.COMPACT_LOGGING`: logs are redacted & prefixed with the name of the test case
  *
  * @param {(-1 | 2 | 3)=} loggingStrategy
  * @param {(Array.<String>)=} consoleAPIsToMock
@@ -1205,11 +1257,18 @@ export const provisionMockedJSConsoleLoggingForTests = (
     return entry
   }
 
-  let _Console = null
+  let originalConsoleAPIs = {}
   let logsBuffer = []
 
   function log (currentTestName, type, ...messages) {
     const _messages = messages.slice(0)
+
+    if (type === 'assert') {
+      /* @HINT: `console.assert(condition, ...data)` only logs when the condition is falsy */
+      if (_messages.shift()) {
+        return
+      }
+    }
 
     if (loggingStrategy === $DELAYED_LOGGING) {
       /* @HINT: `loggingStrategy` as Delayed Logging means logs show up after all the tests run */
@@ -1217,89 +1276,57 @@ export const provisionMockedJSConsoleLoggingForTests = (
       return
     }
 
-    process.stdout.write(
+    if (loggingStrategy === $COMPACT_LOGGING) {
       /* @HINT: `loggingStrategy` as Compact Logging means logs are less verbose and mostly redacted */
-      loggingStrategy === $COMPACT_LOGGING
-        ? `${currentTestName} -> ${type}: [redacted]` + '\n'
-        : _messages.map(format).join(' ') + '\n'
-    )
-  }
-
-  beforeEach(() => {
-    if (typeof window === 'undefined') {
-      const { Console } = global.console
-      _Console = Console
-
-      let currentTestName = ''
-
-      try {
-        /* @HINT: Workaround for Jest v27.x and below */
-        currentTestName = jasmine.currentTest.fullName
-      } catch (_) {
-        try {
-          /* @HINT: Workaround for Jest v28.x and above */
-          expect(undefined).to_$et(undefined)
-        } catch (error) {
-          if (error instanceof TypeError) {
-            currentTestName = error.message
-          }
-        } finally {
-          currentTestName = expect.getState().currentTestName
-        }
-      }
-
-      if (loggingStrategy !== $NORMAL_LOGGING) {
-        consoleAPIsToMock.forEach((api) => {
-          global.console[api] = jest.fn(
-            log.bind(null, currentTestName, api)
-          )
-        })
-      }
-    }
-  })
-
-  afterEach(() => {
-    let _console
-
-    if (typeof global !== 'undefined' &&
-      Boolean(global.console)) {
-      _console = global.console
-      global.console = new _Console(
-        process.stdout,
-        process.stderr
-      )
-    }
-
-    if (logsBuffer.length === 0) {
+      process.stdout.write(`${currentTestName} -> ${type}: [redacted]` + '\n')
       return
     }
 
-    if (loggingStrategy !== $NORMAL_LOGGING) {
-      consoleAPIsToMock.forEach((api) => {
-        if (typeof _console[api].mockClear === 'function') {
-          _console[api].mockClear()
-        }
-      })
-
-      _console = null
-
-      if (loggingStrategy === $DELAYED_LOGGING) {
-        logsBuffer.forEach(({ type, messages }) => {
-          console[type](...messages)
-        })
-      }
-      logsBuffer = []
+    /* @HINT: `loggingStrategy` as Normal Logging means logs show up as usual */
+    if (typeof originalConsoleAPIs[type] === 'function') {
+      originalConsoleAPIs[type](..._messages)
+    } else {
+      process.stdout.write(_messages.map(format).join(' ') + '\n')
     }
+  }
+
+  beforeEach(() => {
+    const currentTestName = getCurrentTestName()
+
+    consoleAPIsToMock.forEach((api) => {
+      originalConsoleAPIs[api] = global.console[api]
+      global.console[api] = jest.fn(
+        log.bind(null, currentTestName, api)
+      )
+    })
+  })
+
+  afterEach(() => {
+    Object.keys(originalConsoleAPIs).forEach((api) => {
+      global.console[api] = originalConsoleAPIs[api]
+    })
+    originalConsoleAPIs = {}
   })
 
   afterAll(() => {
-    logsBuffer = null
-    _Console = null
+    if (loggingStrategy === $DELAYED_LOGGING) {
+      logsBuffer.forEach(({ type, testName, messages }) => {
+        const _log = typeof global.console[type] === 'function'
+          ? global.console[type]
+          : global.console.log
+        _log(`[${testName}]:`, ...messages)
+      })
+    }
+
+    logsBuffer = []
+    originalConsoleAPIs = {}
   })
 }
 
 /**
  * A helper utility that enables the use of environmental variables loaded only for test cases
+ *
+ * @param {1 | 0} resetAfterEach
  *
  * @return {{ $setEnv_forThisTestSuite: Function }}
  * @api public
@@ -1308,11 +1335,13 @@ export const provisionMockedJSConsoleLoggingForTests = (
 export const provisionEnvironmentalVariablesForTests_withAddons = (resetAfterEach = 1) => {
   /* @CHECK: https://jaketrent.com/post/mock-process-env-jest/ */
   const ORIGINAL_ENVS = process.env
+  /* @HINT: Variables set outside a test case (i.e. for the whole test suite) survive the reset after each test case */
+  const suiteEnvs = {}
 
   beforeEach(() => {
     if (resetAfterEach) {
       jest.resetModules()
-      process.env = { ...ORIGINAL_ENVS }
+      process.env = { ...ORIGINAL_ENVS, ...suiteEnvs }
     }
   })
 
@@ -1323,22 +1352,25 @@ export const provisionEnvironmentalVariablesForTests_withAddons = (resetAfterEac
   })
 
   afterAll(() => {
-    if (!resetAfterEach) {
-      process.env = ORIGINAL_ENVS
-    }
+    process.env = ORIGINAL_ENVS
   })
 
   return {
     $setEnv_forThisTestSuite: (variableName, variableValue) => {
-      if ('replaceProperty' in jest) {
-        jest.replaceProperty(
-          process,
-          'env',
-          { [variableName.toUpperCase()]: variableValue }
-        )
-      } else {
-        process.env[variableName.toUpperCase()] = variableValue
+      if (process.env === ORIGINAL_ENVS) {
+        /* @HINT: Never mutate the original `process.env` object; work on a copy that gets thrown away */
+        process.env = { ...ORIGINAL_ENVS }
       }
+
+      const name = String(variableName).toUpperCase()
+      /* @HINT: Like the real `process.env`, values are always stored as strings */
+      const value = String(variableValue)
+
+      if (getCurrentTestName() === '') {
+        suiteEnvs[name] = value
+      }
+
+      process.env[name] = value
     }
   }
 }

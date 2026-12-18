@@ -39,4 +39,20 @@ describe('Tests for ExpressJS Http Request & Response Objects', () => {
     expect(req.getHeader('connection')).toBe('keep-alive')
     expect(req.is('text/*')).toBe(true)
   })
+
+  it('should run the implementation of response methods (e.g. `res.set()`, `res.json()`)', () => {
+    req = _.make_expressHttpRequest({ method: 'GET' })
+    res = _.make_expressHttpResponse()
+    res.req = req
+
+    res.set('X-Request-Id', 42)
+    res.set({ 'X-Powered-By': 'mocklets' })
+    res.json({ ok: true })
+
+    expect(res.get('x-request-id')).toBe('42')
+    expect(res.getHeader('X-Powered-By')).toBe('mocklets')
+    expect(res.json).toHaveBeenCalledWith({ ok: true })
+    expect(res.finished).toBe(true)
+    expect(res.__mocks.body).toBe('{"ok":true}')
+  })
 })

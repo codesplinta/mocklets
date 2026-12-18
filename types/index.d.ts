@@ -5,11 +5,11 @@
 /// <reference types="./next-auth-custom" />
 /// <reference types="./react-hook-form-custom" />
 
-// Type definitions for mocklets v0.1.1
+// Type definitions for mocklets v0.2.1
 // Project: https://github.com/codesplinta/mocklets
 
 import { VirtualConsole } from 'jsdom';
-import { SetupServerApi } from 'msw/lib/node';
+//import { SetupServerApi } from 'msw/lib/node';
 
 declare global {
   interface Window {
@@ -268,6 +268,158 @@ type ArgsType<T> = T extends (...args: infer A) => any ? A : never;
 
 interface SpyInstance<T = any, Y extends any[] = any, C = any> extends MockInstance<T, Y, C> {}
 
+/**
+ * A function that is also a Jest stub (i.e. `jest.fn(...)`)
+ */
+type StubbedFunction<F extends (...args: any[]) => any> = F & MockInstance<ReturnType<F>, Parameters<F>>;
+
+/**
+ * Translations for one namespace: strings, or nested objects/arrays of them
+ * (e.g. `{ greeting: 'Hello, {{name}}!', item_one: '{{count}} item', form: { title: 'Sign up' } }`)
+ */
+type FakeI18nTranslations = {
+  [key: string]: string | string[] | FakeI18nTranslations | FakeI18nTranslations[];
+};
+
+/**
+ * `{ [namespace]: translations }` (used for the initial language)
+ */
+ type FakeI18nNamespaces = Record<string, FakeI18nTranslations>;
+
+/**
+ * `{ [language]: { [namespace]: translations } }`
+ */
+type FakeI18nResources = Record<string, FakeI18nNamespaces>;
+
+interface FakeI18nTOptions {
+  /** A namespace (or namespaces, searched in order) to look the key up in */
+  ns?: string | string[];
+  /** Picks the plural form of the key: `key_zero` (for 0), `key_one`, `key_other` (e.t.c) */
+  count?: number;
+  /** Returned (interpolated) when the key is missing */
+  defaultValue?: string;
+  /** Returns nested objects/arrays instead of a "returned an object instead of string" message */
+  returnObjects?: boolean;
+  /** Values for `{{placeholders}}` */
+  [interpolationValue: string]: unknown;
+}
+
+/**
+ * The fake `t()` function (a Jest stub). Missing keys fall back to the key (like `i18next`).
+ */
+type FakeI18nTFunction = StubbedFunction<
+  (key: string | string[], options?: FakeI18nTOptions | string) => any
+>;
+
+interface FakeI18n {
+  language: string;
+  resolvedLanguage: string;
+  readonly languages: string[];
+  readonly isInitialized: true;
+  readonly options: { defaultNS: string, fallbackLng: string, resources: FakeI18nResources };
+  t: FakeI18nTFunction;
+  changeLanguage: StubbedFunction<(language?: string, callback?: (error: null, t: (key: string | string[], options?: FakeI18nTOptions | string) => any) => void) => Promise<(key: string | string[], options?: FakeI18nTOptions | string) => any>>;
+  getFixedT: StubbedFunction<(language?: string | null, namespace?: string | string[] | null, keyPrefix?: string) => (key: string | string[], options?: FakeI18nTOptions | string) => any>;
+  exists: StubbedFunction<(key: string, options?: { ns?: string | string[] }) => boolean>;
+  hasLoadedNamespace: StubbedFunction<(namespace: string) => boolean>;
+  loadNamespaces: StubbedFunction<(namespaces: string | string[]) => Promise<void>>;
+  loadLanguages: StubbedFunction<(languages: string | string[]) => Promise<void>>;
+  addResourceBundle: StubbedFunction<(language: string, namespace: string, bundle: FakeI18nTranslations, deep?: boolean, overwrite?: boolean) => FakeI18n>;
+  on: StubbedFunction<(event: 'languageChanged' | string, listener: (...args: any[]) => void) => FakeI18n>;
+  off: StubbedFunction<(event: 'languageChanged' | string, listener: (...args: any[]) => void) => FakeI18n>;
+  use: StubbedFunction<(plugin: unknown) => FakeI18n>;
+  init: StubbedFunction<(options?: Record<string, unknown>, callback?: (error: null, t: FakeI18nTFunction) => void) => Promise<FakeI18nTFunction>>;
+}
+
+/**
+ * The fake `react-i18next` module (what `require('react-i18next')` returns in tests)
+ */
+interface FakeReactI18NextModule {
+  useTranslation: StubbedFunction<(namespaces?: string | string[], options?: { keyPrefix?: string }) => [FakeI18nTFunction, FakeI18n, true] & { t: FakeI18nTFunction, i18n: FakeI18n, ready: true }>;
+  withTranslation: StubbedFunction<(namespaces?: string | string[]) => <P>(component: import('react').ComponentType<P>) => import('react').ComponentType<Omit<P, 't' | 'i18n' | 'tReady'>>>;
+  Trans: StubbedFunction<(props: { i18nKey?: string, ns?: string | string[], values?: Record<string, unknown>, count?: number, defaults?: string, children?: import('react').ReactNode, t?: FakeI18nTFunction }) => import('react').ReactElement>;
+  Translation: StubbedFunction<(props: { ns?: string | string[], children: (t: FakeI18nTFunction, options: { i18n: FakeI18n, lng: string }) => import('react').ReactNode }) => import('react').ReactNode>;
+  I18nextProvider: StubbedFunction<(props: { i18n?: unknown, children?: import('react').ReactNode }) => import('react').ReactElement>;
+  initReactI18next: { type: '3rdParty', init: StubbedFunction<(...args: any[]) => void> };
+  setI18n: StubbedFunction<(i18n: unknown) => void>;
+  getI18n: StubbedFunction<() => FakeI18n>;
+  /** Not a real `react-i18next` export: direct access to the fake `i18n` instance */
+  __i18n: FakeI18n;
+}
+
+type FakePermissionState = 'granted' | 'denied' | 'prompt';
+
+interface FakePermissionStatus extends EventTarget {
+  readonly name: string;
+  readonly state: FakePermissionState;
+  onchange: ((this: FakePermissionStatus, event: { type: 'change' }) => any) | null;
+}
+
+interface FakePermissions {
+  query: StubbedFunction<(permissionDescriptor: { name: string }) => Promise<FakePermissionStatus>>;
+  $setPermissionState(name: string, state: FakePermissionState): void;
+  $getPermissionState(name: string): FakePermissionState;
+  $reset(): void;
+}
+
+interface FakeGeolocationCoordinates {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  altitude?: number | null;
+  altitudeAccuracy?: number | null;
+  heading?: number | null;
+  speed?: number | null;
+}
+
+type FakeGeolocationErrorCode = 1 | 2 | 3 | 'PERMISSION_DENIED' | 'POSITION_UNAVAILABLE' | 'TIMEOUT';
+
+interface FakeGeolocation {
+  getCurrentPosition: StubbedFunction<(successCallback: (position: { coords: Required<FakeGeolocationCoordinates>, timestamp: number }) => void, errorCallback?: (error: { code: 1 | 2 | 3, message: string, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }) => void, options?: Record<string, unknown>) => void>;
+  watchPosition: StubbedFunction<(successCallback: (position: { coords: Required<FakeGeolocationCoordinates>, timestamp: number }) => void, errorCallback?: (error: { code: 1 | 2 | 3, message: string, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }) => void, options?: Record<string, unknown>) => number>;
+  clearWatch: StubbedFunction<(watchId: number) => void>;
+  $setPosition(coordinates: FakeGeolocationCoordinates): void;
+  $setPositionError(code?: FakeGeolocationErrorCode, message?: string): void;
+  $getActiveWatchersCount(): number;
+  $reset(): void;
+}
+
+interface FakeServiceWorker extends EventTarget {
+  readonly scriptURL: string;
+  readonly state: 'parsed' | 'installing' | 'installed' | 'activating' | 'activated' | 'redundant';
+  postMessage: StubbedFunction<(message: unknown, transfer?: unknown[]) => void>;
+}
+
+interface FakeServiceWorkerRegistration extends EventTarget {
+  readonly scope: string;
+  readonly updateViaCache: 'imports' | 'all' | 'none';
+  installing: FakeServiceWorker | null;
+  waiting: FakeServiceWorker | null;
+  active: FakeServiceWorker | null;
+  pushManager: {
+    subscribe: StubbedFunction<(options?: { userVisibleOnly?: boolean, applicationServerKey?: unknown }) => Promise<{ endpoint: string, expirationTime: null, unsubscribe(): Promise<boolean>, toJSON(): Record<string, unknown> }>>;
+    getSubscription: StubbedFunction<() => Promise<{ endpoint: string } | null>>;
+    permissionState: StubbedFunction<() => Promise<FakePermissionState>>;
+  };
+  update: StubbedFunction<() => Promise<FakeServiceWorkerRegistration>>;
+  unregister: StubbedFunction<() => Promise<boolean>>;
+  showNotification: StubbedFunction<(title: string, options?: Record<string, unknown>) => Promise<void>>;
+  getNotifications: StubbedFunction<() => Promise<unknown[]>>;
+}
+
+interface FakeServiceWorkerContainer extends EventTarget {
+  controller: FakeServiceWorker | null;
+  readonly ready: Promise<FakeServiceWorkerRegistration>;
+  register: StubbedFunction<(scriptURL: string | URL, options?: { scope?: string, type?: 'classic' | 'module', updateViaCache?: 'imports' | 'all' | 'none' }) => Promise<FakeServiceWorkerRegistration>>;
+  getRegistration: StubbedFunction<(clientURL?: string) => Promise<FakeServiceWorkerRegistration | undefined>>;
+  getRegistrations: StubbedFunction<() => Promise<FakeServiceWorkerRegistration[]>>;
+  startMessages: StubbedFunction<() => void>;
+  $setRegistrationFailure(reason: Error | string | true | null): void;
+  $activate(scope?: string): FakeServiceWorkerRegistration;
+  $postMessage(data: unknown): void;
+  $reset(): void;
+}
+
 interface Timekeeper {
   freeze(date?: Date | number | string): void;
   travel(date?: Date | number | string): void;
@@ -454,26 +606,77 @@ declare module 'mocklets' {
  */
   export function provisionFakeBrowserDialogForTests(
     type: 'alert' | 'confirm' | 'prompt' | 'open',
-    returnType?: boolean
-  ): void;
+    returnType?: boolean | string | null
+  ): StubbedFunction<(...args: any[]) => any>;
+/**
+ * A helper utility that enables the use of fake browser API: `navigator.permissions` within tests
+ *
+ * @param {Object.<String, 'granted' | 'denied' | 'prompt'>=} initialPermissionStates
+ *
+ * @return {{ $setPermissionState_forThisTestCase: Function, permissionsFake: Object }}
+ * @api public
+ */
+  export function provisionFakeBrowserNavigatorPermissionsForTests_withAddons(
+    initialPermissionStates?: Record<string, FakePermissionState>
+  ): {
+    $setPermissionState_forThisTestCase(permissionName: string, permissionState: FakePermissionState): void;
+    readonly permissionsFake: FakePermissions;
+  };
+/**
+ * A helper utility that enables the use of fake browser API: `navigator.geolocation` within tests
+ *
+ * @param {{ latitude: Number, longitude: Number, accuracy?: Number }=} initialCoordinates
+ *
+ * @return {{ $setGeolocationPosition_forThisTestCase: Function, $setGeolocationPositionError_forThisTestCase: Function, geolocationFake: Object }}
+ * @api public
+ */
+  export function provisionFakeBrowserGeolocationForTests_withAddons(
+    initialCoordinates?: FakeGeolocationCoordinates
+  ): {
+    $setGeolocationPosition_forThisTestCase(coordinates: FakeGeolocationCoordinates): void;
+    $setGeolocationPositionError_forThisTestCase(errorCode?: FakeGeolocationErrorCode, errorMessage?: string): void;
+    readonly geolocationFake: FakeGeolocation;
+  };
+/**
+ * A helper utility that enables the use of fake browser API: `navigator.serviceWorker` within tests
+ *
+ * @return {{ $setServiceWorkerRegistrationToFail_forThisTestCase: Function, $activateServiceWorker_forThisTestCase: Function, $postMessageFromServiceWorker_forThisTestCase: Function, serviceWorkerFake: Object }}
+ * @api public
+ */
+  export function provisionFakeBrowserServiceWorkerForTests_withAddons(): {
+    $setServiceWorkerRegistrationToFail_forThisTestCase(reason?: Error | string | null): void;
+    $activateServiceWorker_forThisTestCase(scope?: string): FakeServiceWorkerRegistration;
+    $postMessageFromServiceWorker_forThisTestCase(data: unknown): void;
+    readonly serviceWorkerFake: FakeServiceWorkerContainer;
+  };
 /**
  * A helper utility that enables the use of fake browser API: `window` URI-based APIs within tests
  *
  * @return {{ $setWindowOrigin_forThisTestCase: Function }}
  * @api public
  */
- export function provisionFakeBrowserURILocationForTests_withAddons(): {
-  $setWindowOrigin_forThisTestCase (newOrigin: string): void;
- }
+  export function provisionFakeBrowserURILocationForTests_withAddons(): {
+    $setWindowOrigin_forThisTestCase (newOrigin: string): void;
+  }
 /**
- * A helper utility that enables the use of mock i18n for ReactJS: `react-i18next` within tests
+ * A helper utility that enables the use of a fake i18n for ReactJS: `react-i18next` within tests
  *
- * @returns void
+ * The fake runs a small translation engine (nested keys, namespaces, `{{interpolation}}`,
+ * plurals, `defaultValue`, `returnObjects`) and resets the language & translations after each test case.
+ *
+ * @param {Function=} translationMapCallback - returns `{ [language]: { [namespace]: translations } }` or `{ [namespace]: translations }`
+ * @param {String=} initialLanguage - defaults to "en"
+ *
+ * @return {{ $changeLanguage_forThisTestCase: Function, i18nFake: Object }}
  * @api public
  */
   export function provisionMockedReacti18NextForTests(
-    translationMapCallback: () => Record<string, Record<string, string>>
-  ): void;
+    translationMapCallback?: () => FakeI18nResources | FakeI18nNamespaces,
+    initialLanguage?: string
+  ): {
+    $changeLanguage_forThisTestCase(language: string): Promise<FakeI18nTFunction>;
+    readonly i18nFake: FakeI18n;
+  };
 /**
  * A helper utility that enables the use of mock NextJS router package within tests
  *
@@ -489,7 +692,7 @@ declare module 'mocklets' {
  */
   export function provisionMockedMaterialUIKitForTests(): {
     $setSpyOn_useMediaQuery_withMockImplementation (): void;
-    $setWindowInnerWidth_forThisTestCase (newInnerWidth: string): void;
+    $setWindowInnerWidth_forThisTestCase (newInnerWidth: number): void;
   };
 /**
  * A helper utility that enables the use of mock NextJS router package within tests that returns addons
@@ -529,14 +732,21 @@ declare module 'mocklets' {
     ): import('.react-hook-form').UseFormReturn<V>
   }
 /**
- * A helper utility that enables the use of mock `cloudinary.v2` package : require('cloudinary').v2 within tests
- * 
- * @return void
+ * A helper utility that enables the use of mock `cloudinary` package : require('cloudinary') & require('cloudinary').v2 within tests
+ *
+ * @return {{ cloudinaryFake: Object }}
  * @api public
  */
- export function provisionMockedNodeJSCloudinaryForTests(
-
- ): void;
+  export function provisionMockedNodeJSCloudinaryForTests(): {
+    readonly cloudinaryFake: {
+      config: StubbedFunction<(newConfig?: boolean | string | Record<string, unknown>, newValue?: unknown) => any>;
+      url: StubbedFunction<(publicId: string, options?: Record<string, unknown>) => string>;
+      image: StubbedFunction<(publicId: string, options?: Record<string, unknown>) => string>;
+      uploader: Record<string, any>;
+      api: Record<string, any>;
+      v2: Record<string, any>;
+    }
+  };
 /**
  * A helper utility that enables the use of mock AdonisJS v4 cache package : `require('adonis-cache')` within tests
  *
@@ -588,7 +798,7 @@ declare module 'mocklets' {
  *
  * @param {1 | 0} resetAfterEach
  * 
- * @return {{ getTestFixtures: Function, mutateTestFixture: Function }}
+ * @return {{ getTestFixtures: Function }}
  * @api public
  */
   export function provisionFixturesForTests_withAddons(
@@ -606,10 +816,12 @@ declare module 'mocklets' {
  * @return {{ $setEnv_forThisTestSuite: Function }}
  * @api public
  */
-  export function  provisionEnvironmentalVariablesForTests_withAddons(): {
+  export function provisionEnvironmentalVariablesForTests_withAddons(
+    resetAfterEach?: 1 | 0
+  ): {
     $setEnv_forThisTestSuite(
       variableName: string,
-      variableValue: string
+      variableValue: string | number | boolean
     ): void;
   }
 
@@ -638,8 +850,8 @@ declare module 'mocklets' {
  * @api public
  */
   export function provisionMockedJSConsoleLoggingForTests(
-    loggingStrategy: -1 | 2 | 3,
-    consoleAPIsToMock: ('log' | 'error' | 'info' | 'assert')[]
+    loggingStrategy?: -1 | 2 | 3,
+    consoleAPIsToMock?: ('log' | 'error' | 'info' | 'warn' | 'debug' | 'trace' | 'assert')[]
   ): void;
 
   export const enum $EXECUTION {

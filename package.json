@@ -1,6 +1,6 @@
 {
   "name": "mocklets",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Reusable standard mocks and fakes for popular browser and Node.js APIs, framework/library objects for Jest",
   "homepage": "https://github.com/codesplinta/mocklets",
   "main": "dist/mocklets.cjs.js",
@@ -32,7 +32,7 @@
     "build": "npm run cleanup && npm run build:rollup"
   },
   "peerDependencies": {
-    "typescript": ">= 3.5.x"
+    "typescript": ">= 5.8.3"
   },
   "peerDependenciesMeta": {
     "typescript": {
@@ -89,7 +89,8 @@
       "!<rootDir>/test"
     ],
     "collectCoverageFrom": [
-      "src/**/*.{js}",
+      "index.js",
+      "src/**/*.js",
       "!<rootDir>/node_modules/",
       "!<rootDir>/test"
     ],
@@ -107,7 +108,7 @@
         "lines": 40,
         "statements": 40
       },
-      "./index.js/": {
+      "./index.js": {
         "branches": 0,
         "statements": 12
       }
@@ -133,6 +134,7 @@
     "mock-fs": "5.2.0",
     "msw": "2.3.4",
     "prettier": "^1.16.4",
+    "react": "18.3.1",
     "rimraf": "^3.0.2",
     "rollup": "^2.68.0",
     "standard": "^16.0.4",

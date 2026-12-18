@@ -52,7 +52,7 @@ export const fakeResizeObserverFactory = () => (function () {
 
       window.addEventListener('resize', () => {
         const $target = target
-        const $callback = this.callback
+        const $callback = this.$callback
         const $entries = this.entries
         const $observer = this
 

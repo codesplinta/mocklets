@@ -23,7 +23,10 @@ export const fakeAdonisJSCachePackageFactory = () => (function () {
     return {
       _store: {},
       has (key = '') {
-        return Promise.resolve(Boolean(this._store[key]))
+        const val = this._store[key]
+        return Promise.resolve(
+          Boolean(val) && Date.now() / 1000 < val.expiration
+        )
       },
       async add (key = '', val, decayMins) {
         const expires = Math.floor((Date.now() / 1000) + decayMins * 60)
@@ -36,31 +39,35 @@ export const fakeAdonisJSCachePackageFactory = () => (function () {
         return true
       },
       async remember (key = '', decayTimeInMins, callback) {
-        if ((await this.get(key)) === null) {
-          const expires = Math.floor(
-            (Date.now() / 1000) + decayTimeInMins * 60
-          )
-          const result = callback()
-          this._store[key] = {
-            data: JSON.stringify(
-              (isAsync(callback) || isPromise(result)
-                ? await result
-                : result
-              )
-            ),
-            expiration: expires
-          }
+        const cachedValue = await this.get(key, null)
+
+        if (cachedValue !== null) {
+          return cachedValue
         }
-        return true
+
+        const expires = Math.floor(
+          (Date.now() / 1000) + decayTimeInMins * 60
+        )
+        const result = callback()
+        this._store[key] = {
+          data: JSON.stringify(
+            (isAsync(callback) || isPromise(result)
+              ? await result
+              : result
+            )
+          ),
+          expiration: expires
+        }
+        return JSON.parse(this._store[key].data)
       },
-      async get (key = '', defaultValue = 0) {
+      async get (key = '', defaultValue = null) {
         const val = this._store[key]
         if (val === undefined) {
-          return defaultValue
+          return typeof defaultValue === 'function' ? defaultValue() : defaultValue
         }
         if (Date.now() / 1000 >= val.expiration) {
           await this.forget(key)
-          return null
+          return typeof defaultValue === 'function' ? defaultValue() : defaultValue
         }
         return JSON.parse(val.data)
       },
@@ -88,13 +95,13 @@ export const fakeAdonisJSCachePackageFactory = () => (function () {
             resolve(false)
             return
           }
-          const currentValue = parseInt(val.data || value)
+          const currentValue = parseInt(JSON.parse(val.data))
           if (Number.isNaN(currentValue)) {
             resolve(false)
             return
           }
           const newValue = callback(currentValue)
-          this._store[key].value = newValue
+          this._store[key].data = JSON.stringify(newValue)
           resolve(newValue)
         })
       },
@@ -105,13 +112,15 @@ export const fakeAdonisJSCachePackageFactory = () => (function () {
       },
       decrement (key, value = 1) {
         return this._incrementOrDecrement(key, value, (currentValue) => {
-          return currentValue + value
+          return currentValue - value
         })
       },
       async forget (key = '') {
         /* @HINT: Simulate wait time to drop a data key from a fake remote store (e.g. [fake] Redis) */
         await (new Promise((resolve) => setTimeout(resolve, 500)))
-        return (delete this._store[key]) !== null
+        const existed = Object.prototype.hasOwnProperty.call(this._store, key)
+        delete this._store[key]
+        return existed
       }
     }
   }

@@ -2002,6 +2002,17 @@ function isFinished (msg) {
   return undefined
 }
 
+/* @HINT: ExpressJS app settings are read with `app.get(...)` (e.g. `app.get('json spaces')`) */
+const getAppSetting = (app, name, defaultValue) => {
+  const value = app && typeof app.get === 'function' && app.get.length <= 1
+    ? app.get(name)
+    : (app || {})[name]
+
+  return typeof value === 'undefined' || value === null
+    ? defaultValue
+    : value
+}
+
 const isAbsolute = (path) => {
   if (path[0] === '/') return true
   if (path[1] === ':' && path[2] === '\\') return true
@@ -2437,7 +2448,8 @@ let _app
 
 export const expressjsFakesFactory = {
   make_expressNext: (callback) => {
-    const next = (err) => {
+    /* @HINT: `next` is a Jest stub so calls to it can be asserted on */
+    const next = jest.fn((err) => {
       // Calling the fallthrough function with a string may be valid:-
       // 1. Calling with 'route' will skip any remaining route callbacks
       // 2. Calling with 'router' will exit the router and 404
@@ -2448,7 +2460,7 @@ export const expressjsFakesFactory = {
           callback(err)
         }
       }
-    }
+    })
 
     return next
   },
@@ -2937,9 +2949,10 @@ export const expressjsFakesFactory = {
     const _locals = JSON.parse(JSON.stringify(locals))
 
     const response = {
-      socket: {
+      /* @HINT: The response socket must be an event emitter (`res.sendFile()` listens for its 'error' & 'close' events) */
+      socket: Object.assign(new EventEmitter(), {
         writable: true
-      },
+      }),
       connection: {},
       statusCode: 0,
       statusMessage: '',
@@ -2972,7 +2985,13 @@ export const expressjsFakesFactory = {
       _app = express()
     }
 
+    const _body = []
+
     response.__mocks = {
+      /* @HINT: Everything written to the response body so far (as a string) */
+      get body () {
+        return Buffer.concat(_body).toString('utf8')
+      },
       get cookies () {
         return _cookies
       },
@@ -3028,8 +3047,68 @@ export const expressjsFakesFactory = {
       return this.set(field, _value)
     })
 
-    emitter.end = jest.fn(() => {
+    /* @HINT: The response is a (minimal) writable stream, so file streams can be piped into it (e.g. `res.sendFile()`) */
+    emitter.write = jest.fn(function (chunk, encoding, callback) {
+      if (typeof encoding === 'function') {
+        callback = encoding
+        encoding = undefined
+      }
 
+      if (this.finished) {
+        return false
+      }
+
+      this.headersSent = true
+
+      if (chunk !== undefined && chunk !== null) {
+        _body.push(
+          Buffer.isBuffer(chunk)
+            ? chunk
+            : Buffer.from(String(chunk), encoding || 'utf8')
+        )
+      }
+
+      if (typeof callback === 'function') {
+        callback()
+      }
+
+      return true
+    })
+
+    emitter.end = jest.fn(function (chunk, encoding, callback) {
+      if (typeof chunk === 'function') {
+        callback = chunk
+        chunk = undefined
+      } else if (typeof encoding === 'function') {
+        callback = encoding
+        encoding = undefined
+      }
+
+      if (this.finished) {
+        return this
+      }
+
+      if (chunk !== undefined && chunk !== null) {
+        this.write(chunk, encoding)
+      }
+
+      this.headersSent = true
+      this.finished = true
+      this.writableEnded = true
+      this.writableFinished = true
+
+      this.emit('prefinish')
+      this.emit('finish')
+
+      if (this.socket && typeof this.socket.emit === 'function') {
+        this.socket.emit('close')
+      }
+
+      if (typeof callback === 'function') {
+        callback()
+      }
+
+      return this
     })
 
     emitter.format = jest.fn(function (layout) {
@@ -3310,25 +3389,58 @@ export const expressjsFakesFactory = {
     })
 
     emitter.set = jest.fn(function (name, value) {
-      if (typeof name !== 'string') {
-        return
+      /* @HINT: `res.set({ 'Content-Type': 'text/plain', ... })` sets many headers at once */
+      if (name !== null && typeof name === 'object') {
+        Object.keys(name).forEach((field) => {
+          this.set(field, name[field])
+        })
+        return this
       }
 
-      if (typeof value !== 'string' ||
-        typeof value !== 'object') {
-        return
+      if (typeof name !== 'string' || typeof value === 'undefined') {
+        return this
       }
 
-      let $value = value
+      /* @HINT: Like ExpressJS, header values are always stored as strings (or arrays of strings) */
+      let $value = Array.isArray(value)
+        ? value.map(String)
+        : String(value)
 
-      if (name.toLowerCase() === 'content-type') {
-        $value = value.replace(
+      if (name.toLowerCase() === 'content-type' &&
+        typeof $value === 'string') {
+        $value = $value.replace(
           /; charset=(?:.*)$/,
           `; charset=${_charset}`
         )
       }
 
       this.headers[name.toLowerCase()] = $value
+      return this
+    })
+
+    /* @HINT: http.ServerResponse (Node.js) header methods used by ExpressJS internals (e.g. `res.sendFile()`) */
+    emitter.setHeader = jest.fn(function (name, value) {
+      this.headers[String(name).toLowerCase()] = value
+      return this
+    })
+
+    emitter.getHeader = jest.fn(function (name) {
+      return this.headers[String(name).toLowerCase()]
+    })
+
+    emitter.hasHeader = jest.fn(function (name) {
+      return Object.prototype.hasOwnProperty.call(
+        this.headers,
+        String(name).toLowerCase()
+      )
+    })
+
+    emitter.getHeaderNames = jest.fn(function () {
+      return Object.keys(this.headers)
+    })
+
+    emitter.getHeaders = jest.fn(function () {
+      return Object.assign({}, this.headers)
     })
 
     emitter.get = jest.fn(function (name) {
@@ -3487,8 +3599,8 @@ export const expressjsFakesFactory = {
       const fullPath = resolve(path)
 
       return typeof $fn === 'function'
-        ? _sendFile(fullPath, $options, $fn)
-        : _sendFile(fullPath, $options)
+        ? _sendFile.call(this, fullPath, $options, $fn)
+        : _sendFile.call(this, fullPath, $options)
     })
 
     function _sendFile (...args) {
@@ -3514,7 +3626,7 @@ export const expressjsFakesFactory = {
 
       _options = _options || {}
 
-      if (!_options.root && !isAbsolute(path)) {
+      if (!_options.root && !isAbsolute(_path)) {
         throw new TypeError('path must be absolute or specify root to res.sendFile')
       }
 
@@ -3560,8 +3672,8 @@ export const expressjsFakesFactory = {
       }
 
       const app = this.app || {}
-      const replacer = app['json replacer'] || null
-      const spaces = app['json spaces'] || ' '
+      const replacer = getAppSetting(app, 'json replacer', null)
+      const spaces = getAppSetting(app, 'json spaces', undefined)
       /* eslint-disable-next-line */
       const body = JSON.stringify(JSON_payload, replacer, spaces)
 
@@ -3591,11 +3703,11 @@ export const expressjsFakesFactory = {
 
       // settings
       const app = this.app || {}
-      const replacer = app['json replacer']
-      const spaces = app['json spaces']
+      const replacer = getAppSetting(app, 'json replacer', null)
+      const spaces = getAppSetting(app, 'json spaces', undefined)
 
       let body = JSON.stringify(val, replacer, spaces)
-      let callback = this.req.query[app['jsonp callback name'] || 'callback']
+      let callback = this.req.query[getAppSetting(app, 'jsonp callback name', 'callback')]
 
       // content-type
       if (!this.get('Content-Type')) {
@@ -3647,27 +3759,26 @@ export const expressjsFakesFactory = {
     }
 
     nonChainableMethods.forEach((method) => {
-      emitter[method] = jest.fn(function () {
-        return (...args) => {
-          if (method === 'header') {
-            return _header.apply(this, args)
-          }
+      /* @HINT: The Jest stub must run the implementation directly (not return a function that does) */
+      emitter[method] = jest.fn(function (...args) {
+        if (method === 'header') {
+          return _header.apply(this, args)
+        }
 
-          if (method === 'sendFile' || method === 'sendfile') {
-            return _sendFile.apply(this, args)
-          }
+        if (method === 'sendFile' || method === 'sendfile') {
+          return _sendFile.apply(this, args)
+        }
 
-          if (method === 'sendStatus') {
-            return _sendStatus.apply(this, args)
-          }
+        if (method === 'sendStatus') {
+          return _sendStatus.apply(this, args)
+        }
 
-          if (method === 'json') {
-            return _json.apply(this, args)
-          }
+        if (method === 'json') {
+          return _json.apply(this, args)
+        }
 
-          if (method === 'jsonp') {
-            return _jsonP.apply(this, args)
-          }
+        if (method === 'jsonp') {
+          return _jsonP.apply(this, args)
         }
       })
     })

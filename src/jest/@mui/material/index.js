@@ -18,9 +18,7 @@ export const fakeMaterialUIKitPackageFactory = () => {
     useMediaQuery: (mediaQueryTagOrFunction, options = {}) => {
       let mediaQueryTag = ''
 
-      if (!options.noSsr) {
-        return false
-      }
+      /* @HINT: In tests there's no server-side rendering, so we always compute the match (as with `noSsr: true`) */
 
       if (typeof mediaQueryTagOrFunction === 'function') {
         mediaQueryTag = mediaQueryTagOrFunction(createTheme())

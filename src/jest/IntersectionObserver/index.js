@@ -63,9 +63,10 @@ export const fakeIntersectionObserverFactory = () => (function () {
     entry.rootBounds = viewPortRect
 
     if ('threshold' in options) {
-      thresholds = options.threshold
-      console.log(thresholds)
+      thresholds = [].concat(options.threshold)
     }
+
+    entry.thresholds = thresholds
 
     return (
       rect.left >= viewPortRect.x &&
@@ -78,13 +79,17 @@ export const fakeIntersectionObserverFactory = () => (function () {
   /* @SOURCE: `Blog Post` */
   /* @CHECK: https://junhyunny.github.io/javascript/jest/testing-library/test-driven-development/how-to-test-intersection-observer/ */
   class IntersectionObserver {
-    constructor (callback, options) {
+    constructor (callback, options = {}) {
       if (typeof callback !== 'function') {
         throw new TypeError(
           typeof callback === 'undefined'
             ? "Failed to construct 'IntersectionObserver': 1 argument required, but only 0 present."
             : "Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'."
         )
+      }
+
+      if (options === null || typeof options !== 'object') {
+        options = {}
       }
 
       if (

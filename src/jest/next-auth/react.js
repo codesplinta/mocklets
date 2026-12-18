@@ -6,17 +6,17 @@ export const fakeNextAuthReactPackageFactory = () => {
     user: { id: 10000, roles: [], username: 'admin', name: 'super', email: 'admin@co.com' }
   }
 
-  return () => ({
+  return ({ url }) => ({
     __esModule: true,
     ...originalModule,
     signIn: jest.fn().mockReturnValue({
       error: undefined,
       status: 200,
       ok: true,
-      url: null
+      url: url
     }),
     signOut: jest.fn().mockReturnValue({
-      url: 'http://...'
+      url: url
     }),
     useSession: jest.fn().mockReturnValue(
       originalModule.version !== 'v4'

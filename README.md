@@ -20,7 +20,7 @@ Plus, we don't always want to run the real thing (i.e. the real implementation o
 
 So, **mocklets** is a bridge between faking out these third-party libries/APIs and making them test-friendly in a Jest/JSDOM environment.
 
-For instance, `window.location.href` when set to a new url value in a real browser causes navigation so JSDOM doesn't really allow for it to be set to a new url value. But **mocklets** turns this around using some JS tricks make it possible to set `window.location.href` to a new url value making it easy to assert if `window.location.href` was changed during the running of your test case.
+For instance, `window.location.href` when set to a new url value in a real browser causes navigation so JSDOM doesn't really allow for it to be set to a new url value. But **mocklets** turns this around using some JS tricks make it possible to set `window.location.href` to a new url value making it easy to assert if `window.location.href` was changed during the running of your test case. When the new url has the same origin as the JSDOM page, **mocklets** also updates the History API entries (`history.pushState(...)` for `location.href = ...` & `location.assign(...)`, `history.replaceState(...)` for `location.replace(...)` & the other `location` properties) so `history.length`, `history.back()` and `document.location` stay in sync with `window.location`.
 
 Again, **mocklets** also does the same for the `useForm()` hook from **react-hook-form** third-party library. Within your test environment, `useForm()` becomes a fake implementation that returns a **Jest** _**stub**_ object that can asserted on.
 
@@ -128,10 +128,8 @@ describe('Tests for my custom React form', () => {
 
   it('should submit the form',  () => {
     const { formState }: UseFormReturn = $setSpyOn_useForm_withMockImplementation({
-      options: {
-        values: {
-          id: 345458
-        }
+      values: {
+        id: 345458
       }
     });
     const { getByTestId } = render(
@@ -160,7 +158,7 @@ Using a fake implementation boosts the confidence of a software engineer in the 
 ```js
 
 export default function greetingMaker (subjectFullName = 'John Doe', subjectTitle = 'Mr.') {
-   const format = window.localStorage.getItem('greeting:format');
+   const format = window.sessionStorage.getItem('greeting:format');
    const today = new Date();
    const hourOfToDay = today.getHours();
 
@@ -178,7 +176,7 @@ export default function greetingMaker (subjectFullName = 'John Doe', subjectTitl
      salutation = "Good day";
    }
 
-   return `${saluation}, ${subjectTitle} ${subjectFullName}`;
+   return `${salutation}, ${subjectTitle} ${subjectFullName}`;
 }
 ```
 
@@ -204,9 +202,9 @@ describe('{greetingMaker(..)} | Unit Test Suite', () => {
 
   /* @HINT
    *
-   * mock/fake for `winodw.localStorage`
+   * mock/fake for `window.sessionStorage` (cleared after each test case)
    */
-  provisionFakeBrowserLocalStorageForTests()
+  provisionFakeBrowserSessionStorageForTests()
 
   test('it should return the correct greeting text given no valid format', () => {
     expect(greetingMaker('Diana Obiora', 'Miss.')).toBe(
@@ -218,7 +216,7 @@ describe('{greetingMaker(..)} | Unit Test Suite', () => {
     const timekeeper = ticker.timePiece;
  
     timekeeper.travel(new Date(2024, 1, 2, 10, 22, 27))
-    window.localStorage.setItem('greeting:format', 'old-fashioned')
+    window.sessionStorage.setItem('greeting:format', 'old-fashioned')
 
     expect(greetingMaker('Samuel Obiora')).toBe(
       'Good day, Mr. Samuel Obiora'
@@ -233,11 +231,13 @@ Below are some more ways you can use `mocklets`.
 
 - Imagine we have a simple **ExpressJS** app with one route defined that reads a file from disk and serves the contents down to the http client. See below:
 
->src/controller/downloads/getFile.js
+>src/controllers/downloads/getFile.js
 ```js
+const path = require('path')
+
 module.exports = function (req, res, next) {
   const options = {
-    root: path.join(process.cwd(), '..',  'public'),
+    root: path.join(process.cwd(), 'public'),
     dotfiles: 'deny',
     headers: {
       'x-timestamp': Date.now(),
@@ -279,11 +279,11 @@ app.listen(8080, function() {
 
 - We can write a test for the **ExpressJS** app (using `mocklets`) as follows:
 
->src/controller/downloads/\__tests\__/getFile.spec.js
+>src/controllers/downloads/\__tests\__/getFile.spec.js
 ```js
-import { createRequire } from 'module';
-import path from 'path';
-import { fileURLToPath } from 'url';
+/**
+ * @jest-environment node
+ */
 import  {
   provisionFakeDateForTests,
   provisionFixturesForTests_withAddons,
@@ -292,30 +292,25 @@ import  {
   $EXECUTION
 } from 'mocklets'
 
-const require = createRequire(import.meta.url);
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-function addBodyParserForTests (app) {
-  const bodyParser = require('body-parser');
-  app.use(bodyParser.json());
-}
+import getFile from '../getFile'
 
 /* @HINT: 
  *
  * Mocking/Faking the filesystem (in memory)
  * 
- * Always remember, #{mocklets} requires the 'fs'
- * module hoisted (as above) !!
+ * The mocked filesystem is ONLY active while each
+ * test case runs (i.e. it isn't active while Jest
+ * is loading the test file and its imports) and it
+ * is restored after each test case.
  */
 provisionMockedNodeJSFileSystemForTests((mock, $path) => {
-  const expressJSPublicFolderPath = $path.resolve(
-    $path.join(__dirname, '../../../../public')
+  const expressJSPublicFolderPath = $path.join(
+    process.cwd(), 'public'
   )
 
   mock({
     [expressJSPublicFolderPath]: mock.directory({
-      mode: 0755,
+      mode: 0o755,
       items: {
         'open-scape.txt': mock.file({
           content: 'Hello World!',
@@ -329,21 +324,11 @@ provisionMockedNodeJSFileSystemForTests((mock, $path) => {
   })
 });
 
-/* @HINT:
- * 'getFile' is a commonjs module being imported
- * in an ES context. So, we use `createRequire()` 
- * 
- * Since, the 'getFile' module makes use of `res.sendFile()`,
- * It has to be imported after mocking the filesystem (as above)
- */
-
-const getFile = require('../../getFile');
-
 describe('Testing `getFile()` ExpressJS app controller action', () => {
  /* @HINT
   *
   * ExpressJS request, response and next fixtures/fakes will be extracted
-  * from here ( i.e. `getTextFixtures(...)` ).
+  * from here ( i.e. `getTestFixtures(...)` ).
   */
   const { getTestFixtures } = provisionFixturesForTests_withAddons()
 
@@ -355,7 +340,7 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
   * The 'Delayed Logging' strategy will still push your logs to the console.
   * 
   * You'll still be able to see them all in time
-  * however, only after all the test case has run.
+  * however, only after all the test cases have run.
   * 
   * Here, we'll be mocking/faking ONLY `console.log()`
   * 
@@ -371,17 +356,18 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
   *
   * 
   * The `new Date()` mock/fake here is frozen in time for the tests
+  * (2024-02-04T10:24:10.000Z)
   */
   provisionFakeDateForTests(
-    new Date(2024, 1, 4, 11, 24, 10),
+    new Date(Date.UTC(2024, 1, 4, 10, 24, 10)),
     $EXECUTION.IGNORE_RESET_AFTER_EACH_TEST_CASE
   );
 
   test(
     "should send error as http response to client if file doesn't exist | [fixture: expressHttpRequest, expressHttpResponse, expressNext]",
-    () => {
+    async () => {
       /* @NOTE: Arrange */
-      const req  = getTestFixture('expressHttpRequest', {
+      const req  = getTestFixtures('expressHttpRequest', {
         /* @HINT:
          *
          * 
@@ -392,7 +378,7 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
           name: 'open-spacey'
         },
       })
-      const res = getTestFixture('expressHttpResponse', {
+      const res = getTestFixtures('expressHttpResponse', {
         locals: {
           id: '273993'
         },
@@ -400,11 +386,13 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
           '__user_id=ajdjH34u774GDye8w3004993; Path=/; Secure; HttpOnly; SameSite=None;' 
         ]
       })
-      const nextErrorSpy = jest.fn()
-      const next = getTestFixture('expressNext',  nextErrorSpy)
 
-      /* @INFO: Setup boddy parser for the test for the `getFile` route handler  */
-      addBodyParserForTests(req.app)
+      /* @HINT: `res.sendFile()` is asynchronous; so we wait for `next(error)` to be called */
+      let nextErrorSpy = null
+      const nextCalled = new Promise((resolve) => {
+        nextErrorSpy = jest.fn(resolve)
+      })
+      const next = getTestFixtures('expressNext',  nextErrorSpy)
 
       /* @INFO: Needed by the ExpressJS fake implementation of `sendFile()` */
       req.next = next;
@@ -412,10 +400,11 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
       /* @NOTE: Act - Execute the ExpressJS route handler */
       getFile(req, res, next);
 
+      await nextCalled;
 
       /* @NOTE: Assert - Validate assertions */
-      expect(req.sendFile).toHaveBeenCalled();
-      expect(req.sendFile).toHaveBeenCalledWith(
+      expect(res.sendFile).toHaveBeenCalled();
+      expect(res.sendFile).toHaveBeenCalledWith(
         'open-spacey.txt',
         expect.objectContaining({
           dotfiles: 'deny',
@@ -436,34 +425,37 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
 
   test(
     "should send file as http response to client if file exists | [fixture: expressHttpRequest, expressHttpResponse, expressNext]",
-    () => {
+    async () => {
       /* @NOTE: Arrange */
-      const req  = getTestFixture('expressHttpRequest', {
+      const req  = getTestFixtures('expressHttpRequest', {
         params: {
           name: 'open-scape'
         }
       })
-      const res = getTestFixture('expressHttpResponse', {
+      const res = getTestFixtures('expressHttpResponse', {
         locals: {
           id: '273993'
         }
       })
       const nextErrorSpy = jest.fn()
-      const next = getTestFixture('expressNext',  nextErrorSpy)
-
-      /* @INFO: Setup boddy parser for the test for the `getFile` route handler  */
-      addBodyParserForTests(req.app)
+      const next = getTestFixtures('expressNext',  nextErrorSpy)
 
       /* @INFO: Needed by the ExpressJS fake implementation of `sendFile()` */
       req.next = next;
 
+      /* @HINT: `res.sendFile()` is asynchronous; so we wait for the response to finish */
+      const responseFinished = new Promise((resolve) => res.once('finish', resolve))
+
       /* @NOTE: Act - Execute the ExpressJS route handler */
       getFile(req, res, next);
 
+      await responseFinished;
+      /* @HINT: The `res.sendFile()` callback runs right after the response finishes */
+      await new Promise((resolve) => setImmediate(resolve));
 
       /* @NOTE: Assert - Validate assertions */
-      expect(req.sendFile).toHaveBeenCalled();
-      expect(req.sendFile).toHaveBeenCalledWith(
+      expect(res.sendFile).toHaveBeenCalled();
+      expect(res.sendFile).toHaveBeenCalledWith(
         'open-scape.txt',
         expect.objectContaining({
           dotfiles: 'deny',
@@ -474,6 +466,9 @@ describe('Testing `getFile()` ExpressJS app controller action', () => {
         }),
         expect.any(Function)
       )
+
+      /* @HINT: Everything written to the response body is available on `res.__mocks.body` */
+      expect(res.__mocks.body).toBe('Hello World!')
 
       expect(console.log).toHaveBeenCalled();
       expect(console.log).toHaveBeenCalledWith('Sent:', 'open-scape')
@@ -658,7 +653,7 @@ describe('Test article page logic', () => {
         id: dummyArticleId
       },
       pathname: `/blog/article/edit/${dummyArticleId}`,
-      back: mockback
+      back: mockBack
     } as never as NextRouter));
 
     const { getByRole } = render(
@@ -671,7 +666,7 @@ describe('Test article page logic', () => {
 
     await waitFor(
       () => expect(
-        back
+        mockBack
       ).toHaveBeenCalledTimes(1)
     );
   });
@@ -684,8 +679,7 @@ describe('Test article page logic', () => {
 import React from 'react';
 import { render, waitFor, fireEvent } from '@testing-library/react';
 
-import * as router from 'next/router';
-import { NextRouter } from 'next/router';
+import type { NextRouter } from 'next/router';
 
 import {
   provisionMockedNextJSRouterForTests_withAddons,
@@ -743,9 +737,13 @@ describe('Test article page for my blog', () => {
 
   /* @HINT:
    *
-   * Create a fkae for the Next.js env variable:
+   * Create a fake for the Next.js env variable:
    * 
    * NEXT_PUBLIC_API_URL
+   *
+   * (variables set outside a test case apply to the whole
+   * test suite, while variables set inside a test case
+   * are dropped after that test case)
    */
   $setEnv_forThisTestSuite('NEXT_PUBLIC_API_URL', 'http://localhost:3000/');
 
@@ -806,8 +804,8 @@ describe('Test article page for my blog', () => {
     /* @NOTE: Act */
 
     /* @HINT: Use ARIA attributes and constants so test code isn't tightly coupled to application code */
-    /* @NOTE: Imports; `asButton` = 'button' and `articlePage_editButton` = 'edit' */
-    fireEvent.click(getByRole(asButton, { name: articlePage_editButtonName }));
+    /* @NOTE: Imports; `asButton` = 'button' and `articlePage_backButton` = 'back' */
+    fireEvent.click(getByRole(asButton, { name: articlePage_backButtonName }));
 
     /* @NOTE: Assert */
     await waitFor(
@@ -817,6 +815,215 @@ describe('Test article page for my blog', () => {
     );
   });
 });
+```
+
+## Faking `react-i18next`
+
+`provisionMockedReacti18NextForTests()` replaces `react-i18next` with a fake that runs a small translation engine over the translations you give it, so tests catch wrong namespaces, missing interpolation values and wrong plurals (a mock like `t: key => key` can't). Every function is a **Jest** _**stub**_, and the language & translations are reset after each test case.
+
+```js
+import {
+  provisionMockedReacti18NextForTests
+} from 'mocklets'
+
+describe('Tests for translations', () => {
+  const {
+    $changeLanguage_forThisTestCase,
+    i18nFake
+  } = provisionMockedReacti18NextForTests(() => ({
+    /* @HINT: `{ [language]: { [namespace]: translations } }` or just `{ [namespace]: translations }` */
+    en: {
+      common: {
+        greeting: 'Hello, {{name}}!',
+        item_zero: 'No items',
+        item_one: '{{count}} item',
+        item_other: '{{count}} items'
+      },
+      auth: { login: { title: 'Sign in' } }
+    },
+    fr: {
+      common: { greeting: 'Bonjour, {{name}} !' }
+    }
+  }))
+
+  it('should translate like `i18next`', async () => {
+    const { useTranslation } = require('react-i18next')
+    const { t } = useTranslation()
+
+    expect(t('greeting', { name: 'Ada' })).toBe('Hello, Ada!')
+    expect(t('auth:login.title')).toBe('Sign in')
+    expect(t('item', { count: 3 })).toBe('3 items')
+    expect(t('missing.key')).toBe('missing.key') // missing keys fall back to the key
+
+    await $changeLanguage_forThisTestCase('fr')
+
+    expect(t('greeting', { name: 'Ada' })).toBe('Bonjour, Ada !')
+    expect(i18nFake.changeLanguage).toHaveBeenCalledWith('fr')
+  })
+})
+```
+
+The fake also has `withTranslation()`, `<Trans />`, `<Translation />`, `I18nextProvider` and `initReactI18next` (these need the `react` package). Components that use `useTranslation()` re-render when the language changes. One limit: `<Trans />` renders the translated text as is (it doesn't map `<0>...</0>` tags onto child elements).
+
+
+## Faking Browser `navigator` APIs
+
+JSDOM doesn't implement `navigator.permissions`, `navigator.geolocation` or `navigator.serviceWorker`. **mocklets** provides fakes for all three. Every method is a **Jest** _**stub**_ backed by a working fake implementation, and the fakes are reset after each test case.
+
+>src/location/getUserCity.js
+```js
+export async function getUserCity (lookupCity) {
+  const { state } = await navigator.permissions.query({ name: 'geolocation' })
+
+  if (state === 'denied') {
+    return null
+  }
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve(lookupCity(coords.latitude, coords.longitude)),
+      () => resolve(null)
+    )
+  })
+}
+```
+
+>src/location/\__tests\__/getUserCity.spec.js
+```js
+import {
+  provisionFakeBrowserNavigatorPermissionsForTests_withAddons,
+  provisionFakeBrowserGeolocationForTests_withAddons
+} from 'mocklets'
+
+import { getUserCity } from '../getUserCity'
+
+describe('Tests for getUserCity()', () => {
+  /* @HINT: Permission states not listed here are "prompt" */
+  const {
+    $setPermissionState_forThisTestCase
+  } = provisionFakeBrowserNavigatorPermissionsForTests_withAddons({
+    geolocation: 'granted'
+  })
+
+  const {
+    $setGeolocationPositionError_forThisTestCase
+  } = provisionFakeBrowserGeolocationForTests_withAddons({
+    latitude: 6.524379,
+    longitude: 3.379206,
+    accuracy: 20
+  })
+
+  const lookupCity = jest.fn(() => 'Lagos')
+
+  it('should return the city of the user', async () => {
+    await expect(getUserCity(lookupCity)).resolves.toBe('Lagos')
+
+    expect(navigator.permissions.query).toHaveBeenCalledWith({ name: 'geolocation' })
+    expect(lookupCity).toHaveBeenCalledWith(6.524379, 3.379206)
+  })
+
+  it('should return `null` if the permission is denied', async () => {
+    /* @HINT: A denied "geolocation" permission also makes `getCurrentPosition(...)` fail with PERMISSION_DENIED */
+    $setPermissionState_forThisTestCase('geolocation', 'denied')
+
+    await expect(getUserCity(lookupCity)).resolves.toBe(null)
+    expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled()
+  })
+
+  it('should return `null` if the position is unavailable', async () => {
+    /* @HINT: Use 1 (PERMISSION_DENIED), 2 (POSITION_UNAVAILABLE) or 3 (TIMEOUT); or their names */
+    $setGeolocationPositionError_forThisTestCase('POSITION_UNAVAILABLE')
+
+    await expect(getUserCity(lookupCity)).resolves.toBe(null)
+  })
+})
+```
+
+- `navigator.permissions.query(...)` resolves with a `PermissionStatus` whose `state` follows `$setPermissionState_forThisTestCase(...)`. Changing a state fires `change` on every `PermissionStatus` for it.
+- `navigator.geolocation.getCurrentPosition(...)` & `navigator.geolocation.watchPosition(...)` call back asynchronously (like browsers do). `$setGeolocationPosition_forThisTestCase(coords)` & `$setGeolocationPositionError_forThisTestCase(code, message?)` change the device position and (synchronously) notify any active watchers.
+- You can still override any method for a single call, e.g. `navigator.permissions.query.mockImplementationOnce(...)`.
+
+For service workers, `provisionFakeBrowserServiceWorkerForTests_withAddons()` fakes `navigator.serviceWorker`. Registrations start out `installing`; call `$activateServiceWorker_forThisTestCase()` to run the lifecycle to completion (this fires `updatefound`, `statechange` & `controllerchange`, and resolves `navigator.serviceWorker.ready`):
+
+```js
+import {
+  provisionFakeBrowserServiceWorkerForTests_withAddons
+} from 'mocklets'
+
+import { registerServiceWorker } from '../registerServiceWorker'
+
+describe('Tests for registerServiceWorker()', () => {
+  const {
+    $activateServiceWorker_forThisTestCase,
+    $setServiceWorkerRegistrationToFail_forThisTestCase,
+    $postMessageFromServiceWorker_forThisTestCase
+  } = provisionFakeBrowserServiceWorkerForTests_withAddons()
+
+  it('should register the service worker', async () => {
+    const registration = await registerServiceWorker('/sw.js')
+
+    expect(navigator.serviceWorker.register).toHaveBeenCalledWith('/sw.js', { scope: '/' })
+    expect(registration.installing.state).toBe('installing')
+
+    $activateServiceWorker_forThisTestCase()
+
+    expect(registration.active.state).toBe('activated')
+    expect(navigator.serviceWorker.controller).toBe(registration.active)
+    await expect(navigator.serviceWorker.ready).resolves.toBe(registration)
+  })
+
+  it('should handle a failed registration', async () => {
+    $setServiceWorkerRegistrationToFail_forThisTestCase('Failed to register a ServiceWorker')
+
+    await expect(registerServiceWorker('/sw.js')).rejects.toThrow('Failed to register a ServiceWorker')
+  })
+
+  it('should receive messages from the service worker', () => {
+    const onMessage = jest.fn()
+    navigator.serviceWorker.addEventListener('message', onMessage)
+
+    $postMessageFromServiceWorker_forThisTestCase({ type: 'CACHE_UPDATED' })
+
+    expect(onMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { type: 'CACHE_UPDATED' } })
+    )
+  })
+})
+```
+
+Each registration also has a fake `pushManager` (`subscribe(...)`, `getSubscription()` & `permissionState()`). If `navigator.permissions` is faked too, a "denied" `push` or `notifications` permission makes `pushManager.subscribe(...)` reject with a `NotAllowedError`.
+
+## Faking Cloudinary (Node.js)
+
+`provisionMockedNodeJSCloudinaryForTests()` replaces the exports of the `cloudinary` package (which must be installed in your project) with fakes: `cloudinary.config(...)`, `cloudinary.url(...)`, `cloudinary.image(...)`, `cloudinary.api.resource(...)` and the `cloudinary.uploader` methods (`upload`, `upload_stream`, `rename`, `destroy` e.t.c). The same fakes are on `cloudinary.v2`. Uploaded files are written to a `__cloudinary_fake_remote_placeholder_folder` folder (in the current working directory) which is deleted after each test case, along with any changes made with `cloudinary.config(...)`. The exports are replaced when `provisionMockedNodeJSCloudinaryForTests()` is called, so read `cloudinary.v2` when your code runs (e.g. `import { v2 as cloudinary } from 'cloudinary'` compiled by Babel, or `require('cloudinary').v2` inside a function) rather than keeping a reference from before then.
+
+```js
+/**
+ * @jest-environment node
+ */
+import { provisionMockedNodeJSCloudinaryForTests } from 'mocklets'
+
+import { uploadAvatar } from '../uploadAvatar'
+
+describe('Tests for uploadAvatar()', () => {
+  const { cloudinaryFake } = provisionMockedNodeJSCloudinaryForTests()
+
+  it('should upload the avatar to the "avatars" folder', async () => {
+    const { v2: cloudinary } = require('cloudinary')
+
+    /* @HINT: The cloud name comes from `CLOUDINARY_URL` (or `CLOUDINARY_CLOUD_NAME`), else it's "demo" */
+    cloudinary.config({ cloud_name: 'my-cloud' })
+
+    const result = await uploadAvatar('./fixtures/avatar.png')
+
+    expect(cloudinary.uploader.upload).toHaveBeenCalledWith(
+      './fixtures/avatar.png',
+      expect.objectContaining({ folder: 'avatars' })
+    )
+    expect(result.secure_url).toContain('https://res.cloudinary.com/my-cloud/')
+    expect(cloudinaryFake.uploader.__mocks.uploadedFileExists(result.public_id)).toBe(true)
+  })
+})
 ```
 
 ## Testing Web Network Connections
@@ -837,6 +1044,7 @@ const urlMap = {};
 
 export const createWebSocketClient = (eventOptions = {}) => {
   let _socket = null;
+  let _url = '';
 
   return {
     connectTo (url = '') {
@@ -849,8 +1057,9 @@ export const createWebSocketClient = (eventOptions = {}) => {
       return new Promise((resolve, reject) => {
         try {
           _socket = new window.WebSocket(url);
+          _url = url;
 
-          Object.keys(eventOptions).map((event) => {
+          Object.keys(eventOptions).forEach((event) => {
             const $callback = eventOptions[event]
             _socket.addEventListener(event, $callback.bind(null, _socket));
           });
@@ -858,8 +1067,11 @@ export const createWebSocketClient = (eventOptions = {}) => {
           urlMap[url] = _socket.readyState;
           _socket.addEventListener('error', () => {
             delete urlMap[url];
-            _socket = null;
             reject(null)
+          })
+          _socket.addEventListener('close', () => {
+            delete urlMap[url];
+            _socket = null;
           })
           _socket.addEventListener('open', () => {
             urlMap[url] = _socket.readyState;
@@ -877,8 +1089,8 @@ export const createWebSocketClient = (eventOptions = {}) => {
         return;
       }
 
-      if (urlMap.hasOwnProperty(url)) {
-        urlMap[url] = _socket.readyState;
+      if (urlMap.hasOwnProperty(_url)) {
+        urlMap[_url] = _socket.readyState;
         _socket.send(message);
       }
     }
@@ -913,14 +1125,15 @@ provisionMockedJSConsoleLoggingForTests(
 );
 /* @HINT:
  *
- * Setup the mock web sockets server,
- * as well as the client constructor
+ * Setup the mock web sockets server (a fresh one
+ * is created for every test case), as well as the
+ * fake `window.WebSocket` client constructor which
+ * connects to it (instead of the network)
  */
 const handle = provisionMockedWebSocketClientAndServerForTests(
   (serverInstance) => {
     serverInstance.on('connection', (socket) => {
       socket.on('message', () => {
-        // @TODO: Provide actual implementation later on...
         socket.send('PING! PING!!')
       });
     })
@@ -928,8 +1141,10 @@ const handle = provisionMockedWebSocketClientAndServerForTests(
   'ws://localhost:8080'
 );
 
+const waitFor = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+
 describe('Test websocket comms', () => {
-  it('should connect and recieve data only when connection is alive', () => {
+  it('should connect and recieve data only when connection is alive', async () => {
     /** Arrange */
     const client = createWebSocketClient({
       open: (websocket/*, event */) => {
@@ -948,33 +1163,32 @@ describe('Test websocket comms', () => {
       }
     })
 
-
     /** Act */
-    client.connectTo("ws://localhost:8080").then(
-      () => {
-        client.sendMessage("Hello!")
-        setTimeout(() => {
-          handle.webSocketServerMock.simulate('error')
-        }, 0);
-      }
-    );
-    
+    await client.connectTo("ws://localhost:8080")
 
     /** Assert */
     expect(handle.webSocketServerMock).toBeDefined()
     expect(handle.webSocketServerMock.clients().length).toBe(1)
 
-    setTimeout(() => {
-      expect(console.info).toHaveBeenCalled();
-      expect(console.info).toHaveBeenCalledTimes(1);
-      expect(console.info).toHaveBeenCalledWith("Details: ", "ws://localhost:8080", window.WebSocket.OPEN)
+    expect(console.info).toHaveBeenCalledTimes(1);
+    /* @HINT: Like browsers, the `url` of a `WebSocket` is normalized (with a trailing slash) */
+    expect(console.info).toHaveBeenCalledWith("Details: ", "ws://localhost:8080/", window.WebSocket.OPEN)
 
-      expect(console.log).toHaveBeenCalled();
-      expect(console.log).toHaveBeenCalledWith("Message: ", "PING! PING!!")
+    /** Act */
+    client.sendMessage("Hello!")
+    await waitFor(50)
 
-      expect(console.error).toHaveBeenCalled();
-      expect(console.error).toHaveBeenCalledWith("web socket is closed");
-    }, 1500);
+    /** Assert */
+    expect(console.log).toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith("Message: ", "PING! PING!!")
+
+    /** Act */
+    handle.webSocketServerMock.close()
+    await waitFor(50)
+
+    /** Assert */
+    expect(console.error).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith("web socket is closed");
   })
 });
 ```
@@ -985,40 +1199,39 @@ describe('Test websocket comms', () => {
 ```js
 
 class HttpResponseError extends Error {
-  constructor (public message: string, public response: Response) {
+  constructor (message, response) {
     super(message);
     this.response = response
   }
 }
 
 export default async function getTodos () {
-  let result = null;
-
   try {
-    result = await window.fetch('https://service.tryoptics.com/api/v1/todos', {
-      method: 'GET',
-      mode: 'no-cors'
+    const result = await fetch('https://service.tryoptics.com/api/v1/todos', {
+      method: 'GET'
     });
 
     if (!result.ok) {
       throw new HttpResponseError('http server error', result)
     }
 
-    const jsonText = await result.text();
-
-    return JSON.parse(jsonText);
+    return await result.json();
   } catch (error) {
-    if (!(error instanceof SyntaxError)) {
-      console.error(error.message);
-    }
+    console.error(error.message);
+    return null;
   }
 }
 ```
 
 Now, write a test
 
->test/integrations/httpServer.js
+>**NOTE**: [**msw**](https://mswjs.io/) v2.x (used for mocking HTTP) requires **Node.js** v18.x+ and **Jest** v28.x+. Also, it works best in the `node` test environment (for the `jsdom` test environment, see the [msw docs](https://mswjs.io/docs/migrations/1.x-to-2.x#requestresponsetextencoder-is-not-defined-jest) or use the [`jest-fixed-jsdom`](https://github.com/mswjs/jest-fixed-jsdom) test environment).
+
+>test/integrations/httpServer.spec.js
 ```js
+/**
+ * @jest-environment node
+ */
 import {
   provisionMockedJSConsoleLoggingForTests,
   provisionMockedHttpServerForTests,
@@ -1048,10 +1261,11 @@ provisionMockedHttpServerForTests((http) => {
   const handlers = [
     http.get('https://service.tryoptics.com/api/v1/todos', () => {
       console.info('Captured a "GET /todos" request')
-      return new Response('[ todos! ]')
+      return Response.json([{ id: 1, title: 'Write tests', completed: false }])
     }),
     http.delete('https://service.tryoptics.com/api/v1/todos/:id', ({ params }) => {
-      console.log(`Captured a "DELETE /todos/${params.id}" request`)
+      console.info(`Captured a "DELETE /todos/${params.id}" request`)
+      return new Response(null, { status: 204 })
     }),
     http.head('https://service.tryoptics.com/api/v1', () => {
       // Respond with a network error.
@@ -1065,11 +1279,15 @@ provisionMockedHttpServerForTests((http) => {
 describe('Test api comms', () => {
 
   it('should return todos', async () => {
+    /** Act */
+    const todos = await getTodos();
+
     /** Assert */
+    expect(todos).toEqual([{ id: 1, title: 'Write tests', completed: false }]);
     expect(console.info).toHaveBeenCalled()
     expect(console.info).toHaveBeenCalledTimes(1)
     expect(console.info).toHaveBeenCalledWith('Captured a "GET /todos" request')
-    await expect(getTodos()).resolves.toBe('[ todos! ]');
+    expect(console.error).not.toHaveBeenCalled()
   })
 })
 ```

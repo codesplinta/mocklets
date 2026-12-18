@@ -1,13 +1,19 @@
 
-let $socket = null
-
-export const fakeWebSocketFactory = (url) => {
+/**
+ * Creates a `mock-socket` server (for the given url) and returns it alongside
+ * the fake `WebSocket` client constructor which connects to it.
+ *
+ * @param {String} url
+ * @param {Boolean=} withServer
+ *
+ * @returns {[Server | null, typeof WebSocket]}
+ */
+export const fakeWebSocketFactory = (url, withServer = true) => {
   const { WebSocket, Server } = require('mock-socket')
 
-  if ($socket === null) {
-    $socket = WebSocket
-    return [new Server(url, { mock: false }), WebSocket]
+  if (!withServer) {
+    return [null, WebSocket]
   }
 
-  return [new Server(url, { mock: false }), $socket]
+  return [new Server(url, { mock: false }), WebSocket]
 }

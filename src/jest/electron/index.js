@@ -184,7 +184,7 @@ export const fakeElectronPackageFactory = ({
   let isReady = false
   let isQuitting = false
   let resolveReady = () => undefined
-  let readyPromise = Promise.resolve(null);
+  let readyPromise = Promise.resolve(null)
   let hasSingleInstanceLock = false
   let paths = {}
   let name = appName

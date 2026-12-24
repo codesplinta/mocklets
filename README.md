@@ -10,7 +10,9 @@ You can now write your **Jest** tests a lot more faster and better than before.
 
 ## Preamble
 
-So, **mocklets** as stated earlier is simply something that helps removes unnecessary heavy boilerplate and assertion friction when writing tests in **Jest**. But why and how does it help to remove all these ?
+So, **mocklets** as stated earlier is simply something that helps removes unnecessary heavy boilerplate and assertion friction when writing tests in **Jest**.
+
+Now, why and how does it help to remove all these ?
 
 When writing tests, we have to assert on the side effects (or outputs) from our **Jest** test cases that has just run. Sometimes, it is easy to assert these side effects (or outputs) if they are in a place that is easy to access (e.g. `window.localStoraget.getItem(...)` if the output from our test case was set into local storage like using `window.localStorage.setItem(...)`)
 
@@ -36,7 +38,7 @@ This is where **mocklets** come in.
 
 This project provides re-usable and standard mocks/stubs/fakes for _Jest_ only (Vitest coming soon).
 
-Finally, sometimes, **Jest** and **JSDOM** don't play nice and **JSDOM** has browser APIs that are not yet implemented or badly implemented (see list [here](https://github.com/tmobile/jest-jsdom-browser-compatibility/blob/master/README.md)). **mocklets** tries to shield you from these issues so you don't have to deal with them.
+Finally, sometimes, **Jest** and **JSDOM** don't play nice together and **JSDOM** has browser APIs that are not yet implemented or badly implemented (see list [here](https://github.com/tmobile/jest-jsdom-browser-compatibility/blob/master/README.md)). **mocklets** tries to shield you from these issues so you don't have to deal with them.
 
 ## Installation
 >Install using `npm`
@@ -53,7 +55,7 @@ Or install using `yarn`
 
 ## Support
 
->**mocklets** can ONLY run well on [**Node.js**](https://nodejs.org/) v12.2.0 - v19.3.x as well as [**Jest**](https://jestjs.io/) v25.5.1 - v29.5.x
+>**mocklets** can ONLY run well on [**Node.js**](https://nodejs.org/) v12.2.0 - v20.0.x as well as [**Jest**](https://jestjs.io/) v25.6.3 - v29.5.x
 
 ## Getting Started
 

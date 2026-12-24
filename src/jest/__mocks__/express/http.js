@@ -3,7 +3,6 @@ import { EventEmitter } from 'events'
 import { STATUS_CODES } from 'http'
 import * as path from 'path'
 import * as util from 'util'
-// const toPromise = (val) => (val instanceof Promise ? val : Promise.resolve(val))
 
 /**
  * No-op function.
@@ -11,6 +10,42 @@ import * as util from 'util'
  */
 
 function noop () {}
+
+/**
+ * A stub that runs `implementation`: `jest.fn` under Jest, `vi.fn` under Vitest, otherwise a function that records
+ * its calls in `.mock.calls` / `.mock.results` (the same shape Jest uses).
+ *
+ * @param {Function} implementation
+ *
+ * @returns {Function}
+ */
+const makeStub = (implementation = () => undefined) => {
+  /* eslint-disable no-undef */
+  if (typeof jest !== 'undefined' && typeof jest.fn === 'function') {
+    return jest.fn(implementation)
+  }
+
+  if (typeof vi !== 'undefined' && typeof vi.fn === 'function') {
+    return vi.fn(implementation)
+  }
+  /* eslint-enable no-undef */
+
+  const stub = function (...args) {
+    stub.mock.calls.push(args)
+
+    try {
+      const value = implementation.apply(this, args)
+      stub.mock.results.push({ type: 'return', value })
+      return value
+    } catch (error) {
+      stub.mock.results.push({ type: 'throw', value: error })
+      throw error
+    }
+  }
+
+  stub.mock = { calls: [], results: [] }
+  return stub
+}
 
 /**
  * isEmpty:
@@ -2449,7 +2484,7 @@ let _app
 export const expressjsFakesFactory = {
   make_expressNext: (callback) => {
     /* @HINT: `next` is a Jest stub so calls to it can be asserted on */
-    const next = jest.fn((err) => {
+    const next = makeStub((err) => {
       // Calling the fallthrough function with a string may be valid:-
       // 1. Calling with 'route' will skip any remaining route callbacks
       // 2. Calling with 'router' will exit the router and 404
@@ -2735,15 +2770,15 @@ export const expressjsFakesFactory = {
     emitter.app = _app
     /* @HINT http.IncomingMessage specific methods */
     /* @CHECK: https://nodejs.org/api/http.html#class-httpincomingmessage */
-    emitter.abort = jest.fn(function () {
+    emitter.abort = makeStub(function () {
       this.aborted = true
     })
 
-    emitter.flushHeaders = jest.fn(function () {
+    emitter.flushHeaders = makeStub(function () {
       this.headersSent = true
     })
 
-    emitter.end = jest.fn(function (data, encoding, callback) {
+    emitter.end = makeStub(function (data, encoding, callback) {
       if (typeof data !== 'function') {
         if (data) {
           this.emit('data', data)
@@ -2764,11 +2799,11 @@ export const expressjsFakesFactory = {
       this.writableFinished = true
     })
 
-    emitter.getHeaderNames = jest.fn(function () {
+    emitter.getHeaderNames = makeStub(function () {
       return Object.keys(this.headers)
     })
 
-    emitter.setHeader = jest.fn(function (name, value) {
+    emitter.setHeader = makeStub(function (name, value) {
       if (typeof name !== 'string') {
         return
       }
@@ -2781,7 +2816,7 @@ export const expressjsFakesFactory = {
       this.headers[name.toLowerCase()] = value
     })
 
-    emitter.destroy = jest.fn(function () {
+    emitter.destroy = makeStub(function () {
       this.emit('error', {})
       this.emit('close', {})
 
@@ -2789,7 +2824,7 @@ export const expressjsFakesFactory = {
       this.finished = true
     })
 
-    emitter.removeHeader = jest.fn(function (name) {
+    emitter.removeHeader = makeStub(function (name) {
       if (typeof name !== 'string') {
         return
       }
@@ -2797,7 +2832,7 @@ export const expressjsFakesFactory = {
       delete this.headers[name.toLowerCase()]
     })
 
-    emitter.hasHeader = jest.fn(function (name) {
+    emitter.hasHeader = makeStub(function (name) {
       if (typeof name !== 'string') {
         return
       }
@@ -2805,7 +2840,7 @@ export const expressjsFakesFactory = {
       return Boolean(this.headers[name.toLowerCase()])
     })
 
-    emitter.getHeader = emitter.header = jest.fn(function (name) {
+    emitter.getHeader = emitter.header = makeStub(function (name) {
       if (typeof name !== 'string') {
         return
       }
@@ -2835,13 +2870,13 @@ export const expressjsFakesFactory = {
      * @return {Array}
      * @public
      */
-    emitter.range = jest.fn(function (size, { combine = false }) {
+    emitter.range = makeStub(function (size, { combine = false }) {
       // this.headers['accept-ranges']
       const ranges = this.headers.range
       return parseRange(size, ranges, { combine })
     })
 
-    emitter.is = jest.fn(function (type) {
+    emitter.is = makeStub(function (type) {
       if (typeof type !== 'string' ||
         method.toLowerCase() === 'get' ||
           method.toLowerCase() === 'head') {
@@ -2868,7 +2903,7 @@ export const expressjsFakesFactory = {
       ) !== -1
     })
 
-    emitter.accepts = jest.fn(function (types) {
+    emitter.accepts = makeStub(function (types) {
       const acceptHeader = this.get('Accept')
       let acceptMatches = []
 
@@ -2889,7 +2924,7 @@ export const expressjsFakesFactory = {
       return false
     })
 
-    emitter.acceptsEncodings = jest.fn(function (encoding) {
+    emitter.acceptsEncodings = makeStub(function (encoding) {
       if (typeof encoding !== 'string') {
         return false
       }
@@ -2898,7 +2933,7 @@ export const expressjsFakesFactory = {
       return requestEncoding.includes(encoding)
     })
 
-    emitter.acceptsCharsets = jest.fn(function (charset) {
+    emitter.acceptsCharsets = makeStub(function (charset) {
       if (typeof charset !== 'string') {
         return false
       }
@@ -2907,7 +2942,7 @@ export const expressjsFakesFactory = {
       return requestCharset.includes(charset)
     })
 
-    emitter.acceptsLanguages = jest.fn(function (language) {
+    emitter.acceptsLanguages = makeStub(function (language) {
       const requestLanguage = this.headers['accept-language']
       if (typeof language !== 'string') {
         return false
@@ -2916,7 +2951,7 @@ export const expressjsFakesFactory = {
       return requestLanguage.includes(language)
     })
 
-    emitter.param = jest.fn(function (paramName, defaultValue) {
+    emitter.param = makeStub(function (paramName, defaultValue) {
       const hasProperty = ({}).hasOwnProperty
 
       if (hasProperty.call(this.params, paramName)) {
@@ -3026,14 +3061,14 @@ export const expressjsFakesFactory = {
 
     /* @HINT: http.ServerResponse specific methods */
     /* @CHECK: https://nodejs.org/api/http.html#class-httpserverresponse */
-    emitter.flushHeaders = jest.fn(function () {
+    emitter.flushHeaders = makeStub(function () {
       this.headersSent = true
     })
 
     /* @HINT: ExpressJS specific methods */
     /* @CHECK: https://expressjs.com/en/api.html#res */
 
-    emitter.append = jest.fn(function (field, value) {
+    emitter.append = makeStub(function (field, value) {
       const prev = this.get(field)
       let _value = value
 
@@ -3048,7 +3083,7 @@ export const expressjsFakesFactory = {
     })
 
     /* @HINT: The response is a (minimal) writable stream, so file streams can be piped into it (e.g. `res.sendFile()`) */
-    emitter.write = jest.fn(function (chunk, encoding, callback) {
+    emitter.write = makeStub(function (chunk, encoding, callback) {
       if (typeof encoding === 'function') {
         callback = encoding
         encoding = undefined
@@ -3075,7 +3110,7 @@ export const expressjsFakesFactory = {
       return true
     })
 
-    emitter.end = jest.fn(function (chunk, encoding, callback) {
+    emitter.end = makeStub(function (chunk, encoding, callback) {
       if (typeof chunk === 'function') {
         callback = chunk
         chunk = undefined
@@ -3111,7 +3146,7 @@ export const expressjsFakesFactory = {
       return this
     })
 
-    emitter.format = jest.fn(function (layout) {
+    emitter.format = makeStub(function (layout) {
       const req = this.req
       const next = req.next
       const defaultFn = layout.default
@@ -3142,7 +3177,7 @@ export const expressjsFakesFactory = {
       return this
     })
 
-    emitter.cookie = jest.fn(function (name, value, options) {
+    emitter.cookie = makeStub(function (name, value, options) {
       const _options = Object.assign({}, options)
       const req = this.req
       const secret = req.secret
@@ -3209,7 +3244,7 @@ export const expressjsFakesFactory = {
       return this
     })
 
-    emitter.clearCookies = jest.fn(function (name, options) {
+    emitter.clearCookies = makeStub(function (name, options) {
       const opts = {
         expires: new Date(1),
         path: '/'
@@ -3218,7 +3253,7 @@ export const expressjsFakesFactory = {
       return this.cookie(name, '', options ? Object.assign(opts, options) : opts)
     })
 
-    emitter.send = jest.fn(function (body) {
+    emitter.send = makeStub(function (body) {
       let chunk = body
       let encoding
       let len
@@ -3331,7 +3366,7 @@ export const expressjsFakesFactory = {
       return this
     })
 
-    emitter.links = jest.fn(function (links = {}) {
+    emitter.links = makeStub(function (links = {}) {
       if (!(links instanceof Object)) {
         return
       }
@@ -3347,7 +3382,7 @@ export const expressjsFakesFactory = {
       }).join(', '))
     })
 
-    emitter.attachment = jest.fn(function (filename) {
+    emitter.attachment = makeStub(function (filename) {
       if (typeof filename !== 'string') {
         return this
       }
@@ -3363,7 +3398,7 @@ export const expressjsFakesFactory = {
       return this
     })
 
-    emitter.type = jest.fn(function (_type) {
+    emitter.type = makeStub(function (_type) {
       if (typeof _type !== 'string') {
         return
       }
@@ -3388,7 +3423,7 @@ export const expressjsFakesFactory = {
       )
     })
 
-    emitter.set = jest.fn(function (name, value) {
+    emitter.set = makeStub(function (name, value) {
       /* @HINT: `res.set({ 'Content-Type': 'text/plain', ... })` sets many headers at once */
       if (name !== null && typeof name === 'object') {
         Object.keys(name).forEach((field) => {
@@ -3419,31 +3454,31 @@ export const expressjsFakesFactory = {
     })
 
     /* @HINT: http.ServerResponse (Node.js) header methods used by ExpressJS internals (e.g. `res.sendFile()`) */
-    emitter.setHeader = jest.fn(function (name, value) {
+    emitter.setHeader = makeStub(function (name, value) {
       this.headers[String(name).toLowerCase()] = value
       return this
     })
 
-    emitter.getHeader = jest.fn(function (name) {
+    emitter.getHeader = makeStub(function (name) {
       return this.headers[String(name).toLowerCase()]
     })
 
-    emitter.hasHeader = jest.fn(function (name) {
+    emitter.hasHeader = makeStub(function (name) {
       return Object.prototype.hasOwnProperty.call(
         this.headers,
         String(name).toLowerCase()
       )
     })
 
-    emitter.getHeaderNames = jest.fn(function () {
+    emitter.getHeaderNames = makeStub(function () {
       return Object.keys(this.headers)
     })
 
-    emitter.getHeaders = jest.fn(function () {
+    emitter.getHeaders = makeStub(function () {
       return Object.assign({}, this.headers)
     })
 
-    emitter.get = jest.fn(function (name) {
+    emitter.get = makeStub(function (name) {
       if (typeof name !== 'string') {
         return
       }
@@ -3451,7 +3486,7 @@ export const expressjsFakesFactory = {
       return this.headers[name.toLowerCase()]
     })
 
-    emitter.removeHeader = jest.fn(function (name) {
+    emitter.removeHeader = makeStub(function (name) {
       if (typeof name !== 'string') {
         return
       }
@@ -3459,7 +3494,7 @@ export const expressjsFakesFactory = {
       delete this.headers[name.toLowerCase()]
     })
 
-    emitter.render = jest.fn(function (view, options, fn) {
+    emitter.render = makeStub(function (view, options, fn) {
       options = options || {}
       const self = this
       const req = this.req
@@ -3491,7 +3526,7 @@ export const expressjsFakesFactory = {
       app.render(view, $options, $fn)
     })
 
-    emitter.location = jest.fn(function (locationURI) {
+    emitter.location = makeStub(function (locationURI) {
       if (typeof locationURI === 'string') {
         return
       }
@@ -3506,7 +3541,7 @@ export const expressjsFakesFactory = {
       this.set('Location', _locationURI)
     })
 
-    emitter.redirect = jest.fn(function (...args) {
+    emitter.redirect = makeStub(function (...args) {
       let address = args[0]
       let body
       let status = 302
@@ -3551,7 +3586,7 @@ export const expressjsFakesFactory = {
       }
     })
 
-    emitter.download = jest.fn(function (path, filename, options, fn) {
+    emitter.download = makeStub(function (path, filename, options, fn) {
       let $fn = fn
       let $options = options
       let $filename = filename
@@ -3760,7 +3795,7 @@ export const expressjsFakesFactory = {
 
     nonChainableMethods.forEach((method) => {
       /* @HINT: The Jest stub must run the implementation directly (not return a function that does) */
-      emitter[method] = jest.fn(function (...args) {
+      emitter[method] = makeStub(function (...args) {
         if (method === 'header') {
           return _header.apply(this, args)
         }
@@ -3784,7 +3819,7 @@ export const expressjsFakesFactory = {
     })
 
     chainableMethods.forEach((method) => {
-      emitter[method] = jest.fn(function (...args) {
+      emitter[method] = makeStub(function (...args) {
         if (method === 'status') {
           this.statusCode = typeof args[0] === 'number' ? args[0] : 0
           this.statusMessage = STATUS_CODES[this.statusCode]

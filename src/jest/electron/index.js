@@ -49,18 +49,54 @@
  * @NOTE: Control helpers (not part of Electron) start with `$`, e.g. `ipcMain.$invoke(...)`.
  */
 
-const { EventEmitter } = require('events')
-const os = require('os')
-const path = require('path')
-const { pathToFileURL } = require('url')
+import { EventEmitter } from 'events'
+import * as os from 'os'
+import * as path from 'path'
+import { pathToFileURL } from 'url'
+
+/**
+ * A stub that runs `implementation`: `jest.fn` under Jest, `vi.fn` under Vitest, otherwise a function that records
+ * its calls in `.mock.calls` / `.mock.results` (the same shape Jest uses).
+ *
+ * @param {Function} implementation
+ *
+ * @returns {Function}
+ */
+const makeStub = (implementation = () => undefined) => {
+  /* eslint-disable no-undef */
+  if (typeof jest !== 'undefined' && typeof jest.fn === 'function') {
+    return jest.fn(implementation)
+  }
+
+  if (typeof vi !== 'undefined' && typeof vi.fn === 'function') {
+    return vi.fn(implementation)
+  }
+  /* eslint-enable no-undef */
+
+  const stub = function (...args) {
+    stub.mock.calls.push(args)
+
+    try {
+      const value = implementation.apply(this, args)
+      stub.mock.results.push({ type: 'return', value })
+      return value
+    } catch (error) {
+      stub.mock.results.push({ type: 'throw', value: error })
+      throw error
+    }
+  }
+
+  stub.mock = { calls: [], results: [] }
+  return stub
+}
 
 /* @HINT: Every Jest stub this fake creates (so `$reset()` can clear their calls without touching other mocks) */
 const createdStubs = []
 
 const stub = (implementation) => {
-  const jestStub = jest.fn(implementation)
-  createdStubs.push(jestStub)
-  return jestStub
+  const theStub = makeStub(implementation)
+  createdStubs.push(theStub)
+  return theStub
 }
 
 /* @HINT: Async Electron work never completes synchronously; a microtask also works with Jest fake timers */
@@ -148,7 +184,7 @@ export const fakeElectronPackageFactory = ({
   let isReady = false
   let isQuitting = false
   let resolveReady = () => undefined
-  let readyPromise = null
+  let readyPromise = Promise.resolve(null);
   let hasSingleInstanceLock = false
   let paths = {}
   let name = appName

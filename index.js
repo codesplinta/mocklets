@@ -652,7 +652,6 @@ export const provisionMockedNextJSRouterForTests_withAddons = (clearAfterEach = 
 export const provisionMockedElectronForTests_withAddons = () => {
   const electronFake = fakeElectronPackageFactory()
 
-  /* @NOTE: This doesn't work for now */
   provisionFakeJSObject(
     'electron',
     () => electronFake

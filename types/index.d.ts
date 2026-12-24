@@ -695,6 +695,16 @@ declare module 'mocklets' {
     $setWindowInnerWidth_forThisTestCase (newInnerWidth: number): void;
   };
 /**
+ * A helper utility that enables the use of mock electron package within tests that returns addons
+ * 
+ * @return {{ $setSpyOn_BrowserWindow: Function, $setSpyOn_app: Function }}
+ * @api public
+ */
+  export function provisionMockedElectronForTests_withAddons(): {
+    $setSpyOn_BrowserWindow(): SpyInstance<{ close: Function, destroy: Function, [x: string]: Function }, ArgsType<void>>
+    $setSpyOn_app(): SpyInstance<{ isPackaged: boolean, isReady: () => boolean }>
+  }
+/**
  * A helper utility that enables the use of mock NextJS router package within tests that returns addons
  *
  * @param {1 | 0} clearAfterEach
